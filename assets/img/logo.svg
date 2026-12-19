@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="PromptVault">
+  <defs>
+    <linearGradient id="pvBlue" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3B82F6"/>
+      <stop offset="0.55" stop-color="#1D4ED8"/>
+      <stop offset="1" stop-color="#122C8F"/>
+    </linearGradient>
+    <linearGradient id="pvRed" x1="44" y1="5" x2="55" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF5A67"/>
+      <stop offset="1" stop-color="#D92636"/>
+    </linearGradient>
+    <filter id="pvShadow" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="2.5" stdDeviation="2.4" flood-color="#06143F" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <rect width="64" height="64" rx="17" fill="url(#pvBlue)"/>
+  <path d="M0 17C10 7 26 5 64 11V0H0v17Z" fill="#fff" opacity=".08"/>
+  <g filter="url(#pvShadow)">
+    <path d="M17 20.5C17 16.91 19.91 14 23.5 14h19C46.09 14 49 16.91 49 20.5v15C49 39.09 46.09 42 42.5 42H32.6l-8.9 6.4c-1.36.98-3.2.13-3.2-1.55V42.1C18.05 41.18 17 39.5 17 37.5v-17Z" fill="#fff"/>
+    <path d="M25.5 22.5L32 28l-6.5 5.5" fill="none" stroke="#1D4ED8" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M35.5 34h5" stroke="#E63946" stroke-width="3.8" stroke-linecap="round"/>
+  </g>
+  <path d="M49.5 5.5c.55 3.1 1.9 4.45 5 5-3.1.55-4.45 1.9-5 5-.55-3.1-1.9-4.45-5-5 3.1-.55 4.45-1.9 5-5Z" fill="url(#pvRed)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,5 @@
+config/config.local.php
+uploads/logos/*
+!uploads/logos/.gitkeep
+Thumbs.db
+.DS_Store
