@@ -116,9 +116,63 @@
     </div>
 </div>
 
+<!-- Add / Edit Project -->
+<div class="modal fade" id="projectModal" tabindex="-1" aria-labelledby="projectModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content pv-modal">
+            <form id="projectForm" novalidate>
+                <div class="modal-header">
+                    <div class="modal-heading">
+                        <span class="modal-icon modal-icon-teal"><i data-lucide="folder-kanban"></i></span>
+                        <div>
+                            <h2 class="modal-title" id="projectModalTitle">Add project</h2>
+                            <p class="modal-subtitle" id="projectModalSubtitle">Group related chat links inside a company.</p>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="projectId" value="">
+
+                    <div class="form-banner form-banner-error d-none" id="projectFormError" role="alert">
+                        <i data-lucide="circle-alert"></i><span></span>
+                    </div>
+
+                    <div class="row g-4">
+                        <div class="col-12">
+                            <label class="form-label" for="projectCompany">Company <span class="req">*</span></label>
+                            <select class="form-select form-select-lg" id="projectCompany" name="company_id" required>
+                                <option value="">Select company</option>
+                                <?php foreach (($companyOptions ?? []) as $company): ?>
+                                    <option value="<?= (int) $company['id'] ?>"><?= e($company['name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="invalid-feedback" data-error-for="company_id"></div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label" for="projectName">Project name <span class="req">*</span></label>
+                            <input type="text" class="form-control form-control-lg" id="projectName" name="name" maxlength="150" placeholder="e.g. Facebook Ads, SEO, Website" autocomplete="off" required>
+                            <div class="invalid-feedback" data-error-for="name"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light-soft" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-submit" id="projectSubmit">
+                        <i data-lucide="check"></i><span>Save project</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <!-- Add / Edit Chat -->
 <div class="modal fade" id="chatModal" tabindex="-1" aria-labelledby="chatModalTitle" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content pv-modal">
             <form id="chatForm" novalidate>
                 <div class="modal-header">
@@ -142,16 +196,18 @@
                     <div class="form-banner form-banner-info d-none" id="chatNoCompany" role="status">
                         <i data-lucide="info"></i>
                         <span>You need a company before adding a chat link.</span>
-                        <button type="button" class="btn btn-sm btn-primary ms-auto" id="chatGoCompanyBtn">Add company first</button>
+                        <?php if (!empty($canManageCompanies)): ?>
+                            <button type="button" class="btn btn-sm btn-primary ms-auto" id="chatGoCompanyBtn">Add company first</button>
+                        <?php endif; ?>
                     </div>
 
-                    <div class="row g-4">
-                        <div class="col-md-7">
+                    <div class="row g-2">
+                        <div class="col-12">
                             <label class="form-label" for="chatName">Chat name <span class="req">*</span></label>
                             <input type="text" class="form-control form-control-lg" id="chatName" name="name" maxlength="160" placeholder="e.g. Facebook Ads Strategy" autocomplete="off" required>
                             <div class="invalid-feedback" data-error-for="name"></div>
                         </div>
-                        <div class="col-md-5">
+                        <div class="col-md-6">
                             <label class="form-label" for="chatCompany">Company <span class="req">*</span></label>
                             <select class="form-select form-select-lg" id="chatCompany" name="company_id" required>
                                 <option value="">Select company</option>
@@ -160,6 +216,14 @@
                                 <?php endforeach; ?>
                             </select>
                             <div class="invalid-feedback" data-error-for="company_id"></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="chatProject">Project <span class="req">*</span></label>
+                            <select class="form-select form-select-lg" id="chatProject" name="project_id" required>
+                                <option value="">Select company first</option>
+                            </select>
+                            <div class="form-text" id="chatProjectHint" hidden>No projects in this company yet — add one with “+ Add project…” in the project filter on the dashboard.</div>
+                            <div class="invalid-feedback" data-error-for="project_id"></div>
                         </div>
 
                         <div class="col-12">
@@ -215,29 +279,86 @@
                             <div class="invalid-feedback" data-error-for="description"></div>
                         </div>
 
-                        <div class="col-12">
-                            <div class="favorite-switch">
-                                <span class="favorite-switch-icon"><i data-lucide="star"></i></span>
-                                <div class="favorite-switch-text">
-                                    <strong>Mark as favorite</strong>
-                                    <small>Pin this chat to the Favorites page for quick access.</small>
-                                </div>
-                                <div class="form-check form-switch m-0">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="chatFavorite" name="is_favorite" value="1">
-                                    <label class="visually-hidden" for="chatFavorite">Mark as favorite</label>
-                                </div>
-                            </div>
-                        </div>
                     </div>
                 </div>
 
                 <div class="modal-footer">
+                    <label class="chat-favorite" for="chatFavorite">
+                        <span class="chat-favorite-icon"><i data-lucide="star"></i></span>
+                        <span class="chat-favorite-text">Mark as favorite</span>
+                        <span class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="chatFavorite" name="is_favorite" value="1" aria-label="Mark as favorite">
+                        </span>
+                    </label>
                     <button type="button" class="btn btn-light-soft" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="btn btn-primary btn-submit" id="chatSubmit">
                         <i data-lucide="check"></i><span>Save chat</span>
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+</div>
+
+<?php
+$deleteProjects = ($user['role'] ?? '') === 'admin' ? [] : get_projects_with_counts($ownerId, $workspaceScope ?? null);
+$projectDeleteParams = $_GET;
+unset($projectDeleteParams['page'], $projectDeleteParams['project']);
+$projectDeleteRedirect = dashboard_url((string) ($page ?? 'dashboard'), $projectDeleteParams);
+?>
+<?php if ($deleteProjects && !empty($canManageCompanies)): ?>
+<!-- Delete project picker -->
+<div class="modal fade" id="projectDeleteModal" tabindex="-1" aria-labelledby="projectDeleteTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered confirm-dialog">
+        <div class="modal-content pv-modal confirm-modal project-delete-modal">
+            <div class="modal-body">
+                <span class="confirm-icon"><i data-lucide="trash-2"></i></span>
+                <h2 id="projectDeleteTitle">Delete a project?</h2>
+                <p>Pick the project to delete. Its chats stay saved under the company.</p>
+                <div class="project-delete-list">
+                    <?php foreach ($deleteProjects as $dp): $dpCount = (int) ($dp['chat_count'] ?? 0); ?>
+                        <button type="button" class="project-delete-row" data-action="delete-project" data-id="<?= (int) $dp['id'] ?>" data-name="<?= e((string) $dp['name']) ?>" data-chats="<?= $dpCount ?>" data-redirect="<?= e($projectDeleteRedirect) ?>">
+                            <span class="project-delete-info">
+                                <span class="project-delete-name"><?= e((string) $dp['name']) ?></span>
+                                <span class="project-delete-meta"><?= e((string) $dp['company_name']) ?> · <?= $dpCount ?> <?= $dpCount === 1 ? 'chat' : 'chats' ?></span>
+                            </span>
+                            <i data-lucide="trash-2" class="project-delete-icon"></i>
+                        </button>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light-soft" data-bs-dismiss="modal">Cancel</button>
+            </div>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<!-- Prompt ready -->
+<div class="modal fade" id="promptModal" tabindex="-1" aria-labelledby="promptModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered prompt-dialog">
+        <div class="modal-content pv-modal">
+            <div class="modal-header">
+                <div class="modal-heading">
+                    <span class="modal-icon modal-icon-teal"><i data-lucide="sparkles"></i></span>
+                    <div>
+                        <h2 class="modal-title" id="promptModalTitle">Prompt ready</h2>
+                        <p class="modal-subtitle" id="promptModalSubtitle">Copied to your clipboard — paste it straight into the chat.</p>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label" for="promptModalText">Short prompt for <span id="promptModalChatName">this chat</span></label>
+                <textarea class="form-control prompt-text" id="promptModalText" rows="4" readonly></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light-soft" data-bs-dismiss="modal">Done</button>
+                <button type="button" class="btn btn-primary" id="promptCopyBtn">
+                    <i data-lucide="copy"></i><span>Copy again</span>
+                </button>
+            </div>
         </div>
     </div>
 </div>
@@ -258,6 +379,263 @@
         </div>
     </div>
 </div>
+
+<!-- Add / Edit Client -->
+<?php $clientPlans = subscription_plans(); $clientStatuses = subscription_statuses(); ?>
+<div class="modal fade" id="clientModal" tabindex="-1" aria-labelledby="clientModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content pv-modal">
+            <form id="clientForm" novalidate>
+                <div class="modal-header">
+                    <div class="modal-heading">
+                        <span class="modal-icon modal-icon-teal"><i data-lucide="users-round"></i></span>
+                        <div>
+                            <h2 class="modal-title" id="clientModalTitle">Add client</h2>
+                            <p class="modal-subtitle" id="clientModalSubtitle">Create a client login, subscription and private workspace.</p>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="clientId" value="">
+                    <div class="form-banner form-banner-error d-none" id="clientFormError" role="alert">
+                        <i data-lucide="circle-alert"></i><span></span>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label" for="clientName">Display name <span class="req">*</span></label>
+                            <input type="text" class="form-control" id="clientName" name="display_name" maxlength="100" placeholder="e.g. Nusrat Jahan" autocomplete="off" required>
+                            <div class="invalid-feedback" data-error-for="display_name"></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="clientUsername">Username <span class="req">*</span></label>
+                            <input type="text" class="form-control" id="clientUsername" name="username" maxlength="30" placeholder="e.g. nusrat" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+                            <div class="invalid-feedback" data-error-for="username"></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="clientEmail">Email <span class="optional">Optional</span></label>
+                            <input type="email" class="form-control" id="clientEmail" name="email" maxlength="190" placeholder="client@email.com" autocomplete="off">
+                            <div class="invalid-feedback" data-error-for="email"></div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="clientPassword">Password <span class="req" id="clientPasswordReq">*</span></label>
+                            <input type="password" class="form-control" id="clientPassword" name="password" maxlength="72" placeholder="At least 8 characters with a letter and a number" autocomplete="new-password">
+                            <div class="form-text" id="clientPasswordHint">The client signs in with this on the client login page. Their workspace is private to them.</div>
+                            <div class="invalid-feedback" data-error-for="password"></div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="clientPlan">Plan <span class="req">*</span></label>
+                            <select class="form-select" id="clientPlan" name="plan" required>
+                                <?php foreach ($clientPlans as $planKey => $plan): ?>
+                                    <option value="<?= e($planKey) ?>"><?= e((string) $plan['label']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="invalid-feedback" data-error-for="plan"></div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="clientStatus">Status <span class="req">*</span></label>
+                            <select class="form-select" id="clientStatus" name="subscription_status" required>
+                                <?php foreach ($clientStatuses as $statusKey => $statusLabel): ?>
+                                    <option value="<?= e($statusKey) ?>"><?= e($statusLabel) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="invalid-feedback" data-error-for="subscription_status"></div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="clientEndsAt">Renewal date <span class="optional">Optional</span></label>
+                            <input type="date" class="form-control" id="clientEndsAt" name="subscription_ends_at">
+                            <div class="invalid-feedback" data-error-for="subscription_ends_at"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light-soft" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-submit" id="clientSubmit">
+                        <i data-lucide="check"></i><span>Save client</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Add / Edit Team Member -->
+<?php if (($user['role'] ?? '') === 'manager'): $memberPermissions = team_permissions(); $memberAccessTree = get_company_access_tree((int) $user['id']); ?>
+<div class="modal fade" id="memberModal" tabindex="-1" aria-labelledby="memberModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content pv-modal">
+            <form id="memberForm" novalidate>
+                <div class="modal-header">
+                    <div class="modal-heading">
+                        <span class="modal-icon"><i data-lucide="user-plus"></i></span>
+                        <div>
+                            <h2 class="modal-title" id="memberModalTitle">Add team member</h2>
+                            <p class="modal-subtitle" id="memberModalSubtitle">Give someone access to your workspace with their own login.</p>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="memberId" value="">
+                    <div class="form-banner form-banner-error d-none" id="memberFormError" role="alert">
+                        <i data-lucide="circle-alert"></i><span></span>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="memberName">Full name <span class="req">*</span></label>
+                            <input type="text" class="form-control" id="memberName" name="display_name" maxlength="100" placeholder="e.g. Rahim Uddin" autocomplete="off" required>
+                            <div class="invalid-feedback" data-error-for="display_name"></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="memberUsername">Username <span class="req">*</span></label>
+                            <input type="text" class="form-control" id="memberUsername" name="username" maxlength="30" placeholder="e.g. rahim" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+                            <div class="invalid-feedback" data-error-for="username"></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="memberEmail">Email <span class="optional">Optional</span></label>
+                            <input type="email" class="form-control" id="memberEmail" name="email" maxlength="190" placeholder="member@email.com" autocomplete="off">
+                            <div class="invalid-feedback" data-error-for="email"></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="memberPassword">Password <span class="req" id="memberPasswordReq">*</span></label>
+                            <input type="password" class="form-control" id="memberPassword" name="password" maxlength="72" placeholder="8+ characters, letter + number" autocomplete="new-password">
+                            <div class="form-text" id="memberPasswordHint">They sign in with this on the client login page.</div>
+                            <div class="invalid-feedback" data-error-for="password"></div>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                                <span class="form-label mb-0">Permissions</span>
+                                <span class="form-hint">Tick what this member can do. Leave all unticked for view-only access.</span>
+                            </div>
+                            <div class="tick-grid">
+                                <?php foreach ($memberPermissions as $permKey => $perm): ?>
+                                    <label class="tick-card">
+                                        <input type="checkbox" name="permissions[]" value="<?= e($permKey) ?>">
+                                        <span class="tick-box"><i data-lucide="check"></i></span>
+                                        <span class="tick-text">
+                                            <strong><?= e($perm['label']) ?></strong>
+                                            <small><?= e($perm['description']) ?></small>
+                                        </span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                            <div class="invalid-feedback d-block" data-error-for="permissions"></div>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                                <span class="form-label mb-0">Companies this member can access <span class="req">*</span></span>
+                                <span class="form-hint">Tick a company to open its projects and chats, then tick what they can use.</span>
+                            </div>
+                            <?php if (!empty($companyOptions)): ?>
+                                <label class="tick-card tick-card-all" for="memberCompaniesAll">
+                                    <input type="checkbox" id="memberCompaniesAll">
+                                    <span class="tick-box"><i data-lucide="check"></i></span>
+                                    <span class="tick-text">
+                                        <strong>All companies</strong>
+                                        <small>Select every company, project and chat in your workspace</small>
+                                    </span>
+                                </label>
+                                <div class="company-picker" id="memberCompanies">
+                                    <?php foreach ($companyOptions as $company):
+                                        $companyId = (int) $company['id'];
+                                        $companyProjects = $memberAccessTree['projects'][$companyId] ?? [];
+                                        $companyChats = $memberAccessTree['chats'][$companyId] ?? [];
+                                        $chatsByProject = [];
+                                        $looseChats = [];
+                                        foreach ($companyChats as $mc) {
+                                            if ($mc['project_id'] > 0) {
+                                                $chatsByProject[$mc['project_id']][] = $mc;
+                                            } else {
+                                                $looseChats[] = $mc;
+                                            }
+                                        }
+                                    ?>
+                                    <div class="company-pick" data-company-pick="<?= $companyId ?>">
+                                        <label class="tick-card company-pick-card">
+                                            <input type="checkbox" name="company_ids[]" value="<?= $companyId ?>">
+                                            <span class="tick-box"><i data-lucide="check"></i></span>
+                                            <span class="tick-avatar"><?= render_company_avatar($company, 'sm') ?></span>
+                                            <span class="tick-text">
+                                                <strong><?= e((string) $company['name']) ?></strong>
+                                                <small><?= count($companyProjects) ?> <?= count($companyProjects) === 1 ? 'project' : 'projects' ?> · <?= count($companyChats) ?> <?= count($companyChats) === 1 ? 'chat' : 'chats' ?></small>
+                                            </span>
+                                            <i data-lucide="chevron-down" class="company-pick-chevron"></i>
+                                        </label>
+                                        <div class="company-scope" data-company-scope="<?= $companyId ?>" hidden>
+                                            <?php if (!$companyProjects && !$looseChats): ?>
+                                                <p class="company-scope-empty">No projects or chats in this company yet. Create projects and chats under it to give this member specific access.</p>
+                                            <?php else: ?>
+                                                <div class="company-scope-head">
+                                                    <span>Projects &amp; chats in <?= e((string) $company['name']) ?></span>
+                                                    <span class="company-scope-hint">Tick what this member can open</span>
+                                                </div>
+                                                <?php foreach ($companyProjects as $proj):
+                                                    $pid = (int) $proj['id'];
+                                                    $projChats = $chatsByProject[$pid] ?? [];
+                                                ?>
+                                                    <div class="scope-project" data-project-group="<?= $pid ?>">
+                                                        <label class="tick-card scope-project-card">
+                                                            <input type="checkbox" name="project_ids[]" value="<?= $pid ?>" data-project-input data-project-company="<?= $companyId ?>" data-project-has-chats="<?= $projChats ? '1' : '0' ?>">
+                                                            <span class="tick-box"><i data-lucide="check"></i></span>
+                                                            <span class="scope-icon"><i data-lucide="folder"></i></span>
+                                                            <span class="tick-text">
+                                                                <strong><?= e((string) $proj['name']) ?></strong>
+                                                                <small><?= count($projChats) ?> <?= count($projChats) === 0 ? 'chats' : (count($projChats) === 1 ? 'chat' : 'chats') ?></small>
+                                                            </span>
+                                                        </label>
+                                                        <?php if ($projChats): ?>
+                                                            <div class="scope-chats">
+                                                                <?php foreach ($projChats as $chat): ?>
+                                                                    <label class="tick-card scope-chat-card">
+                                                                        <input type="checkbox" name="chat_ids[]" value="<?= (int) $chat['id'] ?>" data-chat-input data-chat-project="<?= $pid ?>" data-chat-company="<?= $companyId ?>">
+                                                                        <span class="tick-box"><i data-lucide="check"></i></span>
+                                                                        <span class="tick-text"><strong><?= e((string) $chat['name']) ?></strong></span>
+                                                                    </label>
+                                                                <?php endforeach; ?>
+                                                            </div>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                <?php endforeach; ?>
+                                                <?php if ($looseChats): ?>
+                                                    <div class="scope-project scope-loose">
+                                                        <span class="scope-loose-head">Chats outside any project</span>
+                                                        <?php foreach ($looseChats as $chat): ?>
+                                                            <label class="tick-card scope-chat-card">
+                                                                <input type="checkbox" name="chat_ids[]" value="<?= (int) $chat['id'] ?>" data-chat-input data-chat-project="0" data-chat-company="<?= $companyId ?>">
+                                                                <span class="tick-box"><i data-lucide="check"></i></span>
+                                                                <span class="tick-text"><strong><?= e((string) $chat['name']) ?></strong></span>
+                                                            </label>
+                                                        <?php endforeach; ?>
+                                                    </div>
+                                                <?php endif; ?>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php else: ?>
+                                <div class="form-banner form-banner-info">
+                                    <i data-lucide="info"></i>
+                                    <span>You don't have any companies yet. Create a company first so your team member has something to access.</span>
+                                </div>
+                            <?php endif; ?>
+                            <div class="invalid-feedback d-block" data-error-for="company_ids"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light-soft" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-submit" id="memberSubmit">
+                        <i data-lucide="check"></i><span>Save member</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- Global search -->
 <div class="modal fade" id="searchModal" tabindex="-1" aria-labelledby="paletteInput" aria-hidden="true">
@@ -284,6 +662,18 @@
 
 <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
+<?php
+$appProjects = array_map(
+    static fn(array $p): array => [
+        'id' => (int) $p['id'],
+        'name' => (string) $p['name'],
+        'company_id' => (int) $p['company_id'],
+        'company_name' => (string) ($p['company_name'] ?? ''),
+        'chat_count' => (int) ($p['chat_count'] ?? 0),
+    ],
+    $deleteProjects
+);
+?>
 <script>
 window.PROMPT_APP = <?= json_encode([
     'csrf' => csrf_token(),
@@ -291,10 +681,13 @@ window.PROMPT_APP = <?= json_encode([
     'loginUrl' => site_url('login.php'),
     'page' => $page,
     'flashes' => $flashes ?? [],
+    'projects' => $appProjects,
+    'canManageChats' => !empty($canManageChats),
+    'canManageCompanies' => !empty($canManageCompanies),
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 </script>
 <script src="<?= e(site_url('assets/vendor/bootstrap/bootstrap.bundle.min.js')) ?>"></script>
 <script src="<?= e(site_url('assets/vendor/lucide/lucide.min.js')) ?>"></script>
-<script src="<?= e(site_url('assets/js/app.js')) ?>"></script>
+<script src="<?= e(site_url('assets/js/app.js')) ?>?v=<?= (int) @filemtime(__DIR__ . '/../assets/js/app.js') ?>"></script>
 </body>
 </html>

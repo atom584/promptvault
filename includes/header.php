@@ -5,16 +5,41 @@
 /** @var array $user */
 /** @var array $stats */
 /** @var array $sidebarCompanies */
+/** @var int $activeProjectId */
+/** @var array|null $activeProject */
 
 $activeCompanyId = (int) ($_GET['company'] ?? 0);
+if ($activeCompanyId === 0 && !empty($activeProjectId) && !empty($activeProject['company_id'])) {
+    $activeCompanyId = (int) $activeProject['company_id'];
+}
 $userInitials = initials((string) $user['display_name']);
-$navItems = [
+$isAdmin = ($user['role'] ?? '') === 'admin';
+$isMemberRole = ($user['role'] ?? '') === 'member';
+$isManagerRole = ($user['role'] ?? '') === 'manager';
+$clientStats = $isAdmin ? get_client_stats() : null;
+$teamCount = $isManagerRole ? count(get_team_members((int) $user['id'])) : 0;
+$workspaceNav = [
     ['key' => 'dashboard', 'label' => 'Dashboard', 'icon' => 'layout-dashboard', 'href' => dashboard_url('dashboard')],
     ['key' => 'companies', 'label' => 'Companies', 'icon' => 'building-2', 'href' => dashboard_url('companies'), 'badge' => $stats['companies']],
+    ['key' => 'projects', 'label' => 'Projects', 'icon' => 'folder-kanban', 'href' => dashboard_url('projects'), 'badge' => $stats['projects']],
     ['key' => 'chats', 'label' => 'All AI Chats', 'icon' => 'message-square-text', 'href' => dashboard_url('chats'), 'badge' => $stats['chats']],
     ['key' => 'favorites', 'label' => 'Favorites', 'icon' => 'star', 'href' => dashboard_url('favorites'), 'badge' => $stats['favorites']],
     ['key' => 'recent', 'label' => 'Recently Added', 'icon' => 'clock', 'href' => dashboard_url('recent')],
 ];
+if ($isManagerRole) {
+    array_splice($workspaceNav, 1, 0, [[
+        'key' => 'team',
+        'label' => 'Team',
+        'icon' => 'users',
+        'href' => dashboard_url('team'),
+        'badge' => $teamCount,
+    ]]);
+}
+$navItems = $isAdmin
+    ? [
+        ['key' => 'dashboard', 'label' => 'Clients', 'icon' => 'users-round', 'href' => dashboard_url('dashboard'), 'badge' => $clientStats['total'] ?? 0],
+    ]
+    : $workspaceNav;
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="light" data-bs-theme="light">
@@ -39,7 +64,7 @@ $navItems = [
     </script>
     <link rel="preload" href="<?= e(site_url('assets/fonts/plus-jakarta-sans-latin.woff2')) ?>" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="<?= e(site_url('assets/vendor/bootstrap/bootstrap.min.css')) ?>">
-    <link rel="stylesheet" href="<?= e(site_url('assets/css/style.css')) ?>">
+    <link rel="stylesheet" href="<?= e(site_url('assets/css/style.css')) ?>?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/style.css') ?>">
 </head>
 <body class="app-body" data-page="<?= e($page) ?>">
 <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -66,80 +91,80 @@ $navItems = [
 
         <div class="sidebar-scroll" id="sidebarScroll">
             <nav class="side-nav" aria-label="Workspace">
-                <p class="side-label">Workspace</p>
+                <p class="side-label"><?= $isAdmin ? 'Console' : 'Workspace' ?></p>
                 <?php foreach ($navItems as $item): ?>
-                    <a class="side-link<?= $page === $item['key'] ? ' is-active' : '' ?>" href="<?= e($item['href']) ?>"<?= $page === $item['key'] ? ' aria-current="page"' : '' ?>>
-                        <span class="side-link-icon"><i data-lucide="<?= e($item['icon']) ?>"></i></span>
-                        <span class="side-link-label"><?= e($item['label']) ?></span>
-                        <?php if (isset($item['badge'])): ?>
-                            <span class="side-badge"><?= (int) $item['badge'] ?></span>
-                        <?php endif; ?>
-                    </a>
-                <?php endforeach; ?>
-            </nav>
-
-            <div class="side-companies-section">
-                <div class="side-label-row">
-                    <p class="side-label">Companies</p>
-                    <button type="button" class="side-mini-btn" data-bs-toggle="modal" data-bs-target="#companyModal" data-mode="create" aria-label="Add company" title="Add company">
-                        <i data-lucide="plus"></i>
-                    </button>
-                </div>
-
-                <?php if (!$sidebarCompanies): ?>
-                    <div class="side-empty-card">
-                        <p>No companies yet. Add your first one to start organizing chats.</p>
-                        <button type="button" class="btn btn-sm btn-soft-primary w-100" data-bs-toggle="modal" data-bs-target="#companyModal" data-mode="create">
-                            <i data-lucide="plus"></i> Add company
-                        </button>
-                    </div>
-                <?php else: ?>
-                    <div class="side-companies" id="sidebarCompanies">
-                        <?php foreach ($sidebarCompanies as $company):
-                            $cid = (int) $company['id'];
-                            $isOpen = $activeCompanyId === $cid;
-                        ?>
-                            <div class="side-company<?= $isOpen ? ' is-open' : '' ?>" data-company-id="<?= $cid ?>">
-                                <button type="button" class="side-company-toggle" data-company-toggle aria-expanded="<?= $isOpen ? 'true' : 'false' ?>" aria-controls="side-company-panel-<?= $cid ?>" title="<?= e($company['name']) ?>">
-                                    <?= render_company_avatar($company, 'sm') ?>
-                                    <span class="side-company-name"><?= e($company['name']) ?></span>
-                                    <span class="side-count"><?= (int) $company['chat_count'] ?></span>
+                    <?php if ($item['key'] === 'companies'): ?>
+                        <?php $companiesOpen = $page === 'companies' || $activeCompanyId > 0; ?>
+                        <div class="side-dropdown<?= $companiesOpen ? ' is-open' : '' ?>" id="sideCompaniesMenu">
+                            <div class="side-link side-dropdown-head<?= $page === 'companies' ? ' is-active' : '' ?>">
+                                <a class="side-dropdown-main" href="<?= e($item['href']) ?>"<?= $page === 'companies' ? ' aria-current="page"' : '' ?>>
+                                    <span class="side-link-icon"><i data-lucide="<?= e($item['icon']) ?>"></i></span>
+                                    <span class="side-link-label"><?= e($item['label']) ?></span>
+                                    <span class="side-badge"><?= (int) $item['badge'] ?></span>
+                                </a>
+                                <button type="button" class="side-dropdown-toggle" data-companies-toggle aria-expanded="<?= $companiesOpen ? 'true' : 'false' ?>" aria-controls="sideCompaniesPanel" aria-label="Show or hide companies" title="Show or hide companies">
                                     <i data-lucide="chevron-down" class="side-chevron"></i>
                                 </button>
-                                <div class="side-company-panel" id="side-company-panel-<?= $cid ?>">
-                                    <div class="side-company-inner">
-                                        <?php if (!$company['chats']): ?>
-                                            <div class="side-empty">
-                                                <span>No chat links yet.</span>
-                                                <button type="button" class="side-inline-add" data-bs-toggle="modal" data-bs-target="#chatModal" data-mode="create" data-company-id="<?= $cid ?>">
-                                                    <i data-lucide="plus"></i> Add first chat
+                            </div>
+                            <div class="side-dropdown-panel" id="sideCompaniesPanel">
+                                <div class="side-dropdown-inner">
+                                    <?php if (!$sidebarCompanies): ?>
+                                        <div class="side-empty-card">
+                                            <?php if (!empty($canManageCompanies)): ?>
+                                                <p>No companies yet. Add your first one to start organizing chats.</p>
+                                                <button type="button" class="btn btn-sm btn-soft-primary w-100" data-bs-toggle="modal" data-bs-target="#companyModal" data-mode="create">
+                                                    <i data-lucide="plus"></i> Add company
                                                 </button>
-                                            </div>
-                                        <?php else: ?>
-                                            <?php foreach ($company['chats'] as $chat):
-                                                $pm = platform_meta((string) $chat['platform'], $chat['custom_platform'] ?? null);
+                                            <?php else: ?>
+                                                <p>No companies are shared with you yet. Ask your workspace owner for access.</p>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php else: ?>
+                                        <div class="side-companies" id="sidebarCompanies">
+                                            <?php foreach ($sidebarCompanies as $company):
+                                                $cid = (int) $company['id'];
+                                                $chatPages = ['dashboard', 'chats', 'favorites', 'recent'];
+                                                $isCompanyActive = $activeCompanyId === $cid && in_array($page, $chatPages, true);
+                                                $companyHref = $isAdmin
+                                                    ? dashboard_url('chats', ['company' => $cid])
+                                                    : dashboard_url('dashboard', ['company' => $cid]);
                                             ?>
-                                                <a class="side-chat" href="<?= e($chat['url']) ?>" target="_blank" rel="noopener noreferrer" title="<?= e($chat['name']) ?> — opens in a new tab">
-                                                    <span class="side-chat-icon tone-<?= e($pm['tone']) ?>"><i data-lucide="<?= e($pm['icon']) ?>"></i></span>
-                                                    <span class="side-chat-name"><?= e($chat['name']) ?></span>
-                                                    <?php if ((int) $chat['is_favorite'] === 1): ?>
-                                                        <i data-lucide="star" class="side-chat-star" aria-label="Favorite"></i>
-                                                    <?php endif; ?>
-                                                    <i data-lucide="arrow-up-right" class="side-chat-go"></i>
-                                                </a>
+                                                <div class="side-company-group" data-company-id="<?= $cid ?>">
+                                                    <div class="side-company-row<?= $isCompanyActive ? ' is-active' : '' ?>" data-company-id="<?= $cid ?>">
+                                                        <a class="side-company-main" href="<?= e($companyHref) ?>" title="Open <?= e($company['name']) ?> chats"<?= $isCompanyActive ? ' aria-current="page"' : '' ?>>
+                                                            <?= render_company_avatar($company, 'sm') ?>
+                                                            <span class="side-company-name"><?= e($company['name']) ?></span>
+                                                            <span class="side-count"><?= (int) $company['chat_count'] ?></span>
+                                                        </a>
+                                                        <?php if (!empty($canManageCompanies)): ?>
+                                                            <button type="button" class="side-drag-handle" data-company-drag aria-label="Drag to reorder <?= e($company['name']) ?>" title="Drag to reorder">
+                                                                <i data-lucide="grip-vertical"></i>
+                                                            </button>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                </div>
                                             <?php endforeach; ?>
-                                            <a class="side-company-link" href="<?= e(dashboard_url('chats', ['company' => $cid])) ?>">
-                                                View all <?= (int) $company['chat_count'] ?> chats
-                                                <i data-lucide="arrow-right"></i>
-                                            </a>
+                                        </div>
+                                        <?php if (!empty($canManageCompanies)): ?>
+                                            <button type="button" class="side-add-company" data-bs-toggle="modal" data-bs-target="#companyModal" data-mode="create">
+                                                <i data-lucide="plus"></i> Add company
+                                            </button>
                                         <?php endif; ?>
-                                    </div>
+                                    <?php endif; ?>
                                 </div>
                             </div>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
-            </div>
+                        </div>
+                    <?php else: ?>
+                        <a class="side-link<?= $page === $item['key'] ? ' is-active' : '' ?>" href="<?= e($item['href']) ?>"<?= $page === $item['key'] ? ' aria-current="page"' : '' ?>>
+                            <span class="side-link-icon"><i data-lucide="<?= e($item['icon']) ?>"></i></span>
+                            <span class="side-link-label"><?= e($item['label']) ?></span>
+                            <?php if (isset($item['badge'])): ?>
+                                <span class="side-badge"><?= (int) $item['badge'] ?></span>
+                            <?php endif; ?>
+                        </a>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            </nav>
 
             <nav class="side-nav side-nav-general" aria-label="General">
                 <p class="side-label">General</p>
@@ -158,14 +183,28 @@ $navItems = [
         </div>
 
         <div class="sidebar-foot">
-            <button type="button" class="sidebar-cta" data-bs-toggle="modal" data-bs-target="#chatModal" data-mode="create">
-                <span class="sidebar-cta-icon"><i data-lucide="plus"></i></span>
-                <span class="sidebar-cta-text">
-                    <strong>New AI Chat</strong>
-                    <small>Save a conversation link</small>
-                </span>
-                <i data-lucide="arrow-up-right" class="sidebar-cta-arrow"></i>
-            </button>
+            <?php if ($isAdmin): ?>
+                <button type="button" class="sidebar-cta" data-bs-toggle="modal" data-bs-target="#clientModal" data-mode="create">
+                    <span class="sidebar-cta-icon"><i data-lucide="user-plus"></i></span>
+                    <span class="sidebar-cta-text">
+                        <strong>New Client</strong>
+                        <small>Add a subscriber</small>
+                    </span>
+                    <i data-lucide="arrow-up-right" class="sidebar-cta-arrow"></i>
+                </button>
+                <a class="sidebar-site-link" href="<?= e(site_url('home.php')) ?>">
+                    <i data-lucide="globe"></i> View website
+                </a>
+            <?php elseif (!empty($canManageChats)): ?>
+                <button type="button" class="sidebar-cta" data-bs-toggle="modal" data-bs-target="#chatModal" data-mode="create">
+                    <span class="sidebar-cta-icon"><i data-lucide="plus"></i></span>
+                    <span class="sidebar-cta-text">
+                        <strong>New AI Chat</strong>
+                        <small>Save a conversation link</small>
+                    </span>
+                    <i data-lucide="arrow-up-right" class="sidebar-cta-arrow"></i>
+                </button>
+            <?php endif; ?>
         </div>
     </aside>
 
@@ -184,14 +223,16 @@ $navItems = [
             </div>
 
             <div class="topbar-actions">
-                <button type="button" class="search-trigger" data-open-search aria-label="Search chats">
-                    <i data-lucide="search"></i>
-                    <span class="search-trigger-text">Search chats…</span>
-                    <kbd>Ctrl K</kbd>
-                </button>
-                <button type="button" class="icon-btn search-mobile-btn" data-open-search aria-label="Search chats">
-                    <i data-lucide="search"></i>
-                </button>
+                <?php if (!$isAdmin): ?>
+                    <button type="button" class="search-trigger" data-open-search aria-label="Search chats">
+                        <i data-lucide="search"></i>
+                        <span class="search-trigger-text">Search chats…</span>
+                        <kbd>Ctrl K</kbd>
+                    </button>
+                    <button type="button" class="icon-btn search-mobile-btn" data-open-search aria-label="Search chats">
+                        <i data-lucide="search"></i>
+                    </button>
+                <?php endif; ?>
                 <button type="button" class="icon-btn theme-toggle" data-theme-toggle aria-label="Switch to dark theme" title="Switch theme">
                     <i data-lucide="moon" class="theme-icon-moon"></i>
                     <i data-lucide="sun" class="theme-icon-sun"></i>
@@ -219,11 +260,13 @@ $navItems = [
                                 <i data-lucide="settings"></i> Account settings
                             </a>
                         </li>
+                        <?php if (!$isAdmin): ?>
                         <li>
                             <button type="button" class="dropdown-item" data-open-search>
                                 <i data-lucide="search"></i> Search chats
                             </button>
                         </li>
+                        <?php endif; ?>
                         <li><hr class="dropdown-divider"></li>
                         <li>
                             <form method="post" action="logout.php">

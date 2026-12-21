@@ -2,8 +2,8 @@
 /** @var array $stats */
 
 $search = trim((string) ($_GET['q'] ?? ''));
-$companies = get_companies_with_counts($search);
-$chatsByCompany = get_chats_grouped_by_company();
+$companies = get_companies_with_counts($ownerId, $search, $workspaceScope);
+$chatsByCompany = get_chats_grouped_by_company($ownerId, $workspaceScope);
 $totalCompanies = (int) $stats['companies'];
 ?>
 
@@ -11,11 +11,17 @@ $totalCompanies = (int) $stats['companies'];
     <div>
         <span class="eyebrow">Company workspaces</span>
         <h2>Every company, neatly separated.</h2>
-        <p>Create a workspace for each business, choose an icon or upload a logo, then keep its AI chat links together.</p>
+        <?php if (!empty($canManageCompanies)): ?>
+            <p>Create a workspace for each business, choose an icon or upload a logo, then keep its AI chat links together.</p>
+        <?php else: ?>
+            <p>Browse the companies shared with you and their AI chat links.</p>
+        <?php endif; ?>
     </div>
+    <?php if (!empty($canManageCompanies)): ?>
     <button type="button" class="btn btn-primary btn-lg-ish" data-bs-toggle="modal" data-bs-target="#companyModal" data-mode="create">
         <i data-lucide="plus"></i> Add Company
     </button>
+    <?php endif; ?>
 </div>
 
 <div class="panel filter-panel">
@@ -47,10 +53,14 @@ $totalCompanies = (int) $stats['companies'];
                 <a class="btn btn-primary" href="<?= e(dashboard_url('companies')) ?>"><i data-lucide="rotate-ccw"></i> Clear search</a>
             <?php else: ?>
                 <h3>No companies yet</h3>
-                <p>Add your first company to start organizing AI conversations by business.</p>
-                <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#companyModal" data-mode="create">
-                    <i data-lucide="plus"></i> Add your first company
-                </button>
+                <?php if (!empty($canManageCompanies)): ?>
+                    <p>Add your first company to start organizing AI conversations by business.</p>
+                    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#companyModal" data-mode="create">
+                        <i data-lucide="plus"></i> Add your first company
+                    </button>
+                <?php else: ?>
+                    <p>No companies are shared with you yet. Ask your workspace owner for access.</p>
+                <?php endif; ?>
             <?php endif; ?>
         </div>
     </div>

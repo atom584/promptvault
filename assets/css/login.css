@@ -561,3 +561,332 @@
     .login-card-mobile-brand img { width: 42px; height: 42px; }
     .login-card-mobile-brand > span { font-size: 1.25rem; }
 }
+
+/* ==========================================================================
+   Desktop one-screen fit — everything (showcase, sign-in card, demo
+   accounts, footnote, footer) fits the viewport height without scrolling.
+   ========================================================================== */
+@media (min-width: 992px) {
+    .login-body { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+
+    .login-top { padding: 12px clamp(20px, 4vw, 56px) 4px; }
+    .login-brand { gap: 10px; }
+    .login-brand img { width: 38px; height: 38px; border-radius: 11px; }
+    .login-brand-name { font-size: 1.22rem; }
+    .login-top-tag { padding: 5px 11px; font-size: .72rem; }
+    .login-theme-toggle { width: 36px; height: 36px; border-radius: 10px; }
+
+    .login-shell {
+        flex: 1 1 0%;
+        min-height: 0;
+        align-items: center;
+        gap: clamp(24px, 3.6vw, 54px);
+        padding: 4px clamp(20px, 4vw, 56px) 6px;
+    }
+
+    .login-showcase { padding: 0; }
+    .showcase-eyebrow { padding: 5px 11px; font-size: .67rem; }
+    .login-showcase h1 { margin: 11px 0 8px; font-size: clamp(1.8rem, 2.9vw, 2.55rem); line-height: 1.07; }
+    .showcase-lead { margin: 0 0 11px; font-size: .87rem; line-height: 1.5; }
+    .showcase-points { gap: 6px; margin: 0 0 11px; }
+    .showcase-points li { max-width: 390px; gap: 10px; padding: 5px 13px 5px 5px; border-radius: 13px; }
+    .point-icon { width: 32px; height: 32px; border-radius: 10px; }
+    .point-icon svg { width: 16px; height: 16px; }
+    .showcase-points strong { font-size: .82rem; }
+    .showcase-points li div span { font-size: .73rem; }
+
+    .showcase-visual { max-width: 468px; margin-top: 2px; padding: 0 4px; }
+    .showcase-window { border-radius: 18px; }
+    .sw-top { padding: 8px 12px; }
+    .sw-title { font-size: .76rem; }
+    .sw-title img { width: 18px; height: 18px; }
+    .sw-chip { padding: 2px 8px; font-size: .63rem; }
+    .sw-body { gap: 6px; padding: 9px; }
+    .sw-company { margin-bottom: 0; padding: 7px 9px; border-radius: 11px; }
+    .sw-company-avatar { width: 32px; height: 32px; border-radius: 10px; }
+    .sw-company-avatar svg { width: 16px; height: 16px; }
+    .sw-company strong { font-size: .8rem; }
+    .sw-company small { font-size: .66rem; }
+    .sw-count { min-width: 22px; height: 22px; font-size: .67rem; }
+    .sw-chat { padding: 6px 9px; border-radius: 11px; }
+    .sw-chat-name { font-size: .79rem; }
+    .float-card { padding: 6px 11px 6px 6px; gap: 7px; border-radius: 13px; }
+    .float-icon { width: 28px; height: 28px; border-radius: 9px; }
+    .float-icon svg { width: 14px; height: 14px; }
+    .float-card strong { font-size: .75rem; }
+    .float-card small { font-size: .62rem; }
+    .float-card-blue { top: -13px; right: 2px; }
+    .float-card-red { bottom: -13px; left: 2px; }
+
+    .login-card { max-width: 452px; padding: 22px 26px 18px; border-radius: 24px; }
+    .login-card::before { height: 4px; }
+    .login-card-head { margin-bottom: 11px; }
+    .login-kicker { margin-bottom: 3px; font-size: .66rem; }
+    .login-card-head h2 { margin: 0 0 4px; font-size: clamp(1.3rem, 1.7vw, 1.5rem); }
+    .login-card-head p { font-size: .84rem; line-height: 1.45; }
+    .login-field { margin-bottom: 9px; }
+    .label-row { margin-bottom: 4px; }
+    .login-body .form-label { margin-bottom: 3px; font-size: .78rem; }
+    .label-row .form-label { margin-bottom: 0; }
+    .login-body .form-control-lg { height: 44px; padding-left: 41px; border-radius: 12px; font-size: .9rem; }
+    .login-field .input-with-icon > svg { left: 14px; width: 17px; height: 17px; }
+    .login-options { margin: 1px 0 10px; gap: 6px; }
+    .remember-check { gap: 7px; font-size: .8rem; }
+    .check-box { width: 18px; height: 18px; border-radius: 6px; }
+    .check-box svg { width: 12px; height: 12px; }
+    .login-secure-note { font-size: .7rem; }
+    .btn-login { height: 44px; border-radius: 12px; font-size: .93rem; }
+    .btn-login svg { width: 17px; height: 17px; }
+
+    .demo-login { margin-top: 10px; padding-top: 9px; }
+    .demo-head { margin-bottom: 6px; }
+    .demo-head > span { font-size: .73rem; }
+    .demo-head small { font-size: .66rem; }
+    .demo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+    .demo-card { gap: 7px; padding: 6px 8px; border-radius: 12px; }
+    .demo-icon { width: 28px; height: 28px; border-radius: 9px; }
+    .demo-icon svg { width: 14px; height: 14px; }
+    .demo-text { gap: 0; line-height: 1.25; }
+    .demo-text strong { font-size: .74rem; }
+    .demo-creds { gap: 3px; flex-wrap: nowrap; white-space: nowrap; font-size: .63rem; }
+    .demo-creds code { padding: 0 4px; font-size: .62rem; }
+    .demo-text small { font-size: .61rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .demo-use { display: none; }
+
+    .login-footnote { margin: 8px 0 0; font-size: .68rem; line-height: 1.4; }
+    .login-footnote svg { width: 13px; height: 13px; }
+
+    .login-footer { padding: 2px 20px 9px; font-size: .7rem; }
+}
+
+/* Shorter desktop windows — tighten further */
+@media (min-width: 992px) and (max-height: 700px) {
+    .login-top { padding-top: 8px; padding-bottom: 2px; }
+    .login-shell { padding-top: 2px; padding-bottom: 4px; }
+    .login-showcase h1 { margin: 8px 0 6px; font-size: clamp(1.65rem, 2.6vw, 2.2rem); }
+    .showcase-lead { margin-bottom: 8px; font-size: .82rem; line-height: 1.45; }
+    .showcase-points { gap: 5px; margin-bottom: 8px; }
+    .showcase-points li { padding: 4px 12px 4px 4px; }
+    .point-icon { width: 29px; height: 29px; }
+    .showcase-points li div span { font-size: .69rem; }
+    .showcase-visual { margin-top: 0; max-width: 440px; }
+    .sw-top { padding: 6px 11px; }
+    .sw-body { gap: 5px; padding: 7px; }
+    .sw-company { padding: 5px 8px; }
+    .sw-company-avatar { width: 28px; height: 28px; }
+    .sw-company strong { font-size: .76rem; }
+    .sw-chat { padding: 4px 8px; }
+    .sw-chat-name { font-size: .75rem; }
+    .float-card { padding: 5px 10px 5px 5px; }
+    .float-icon { width: 25px; height: 25px; }
+    .float-card strong { font-size: .7rem; }
+    .float-card small { font-size: .59rem; }
+    .float-card-blue { top: -11px; }
+    .float-card-red { bottom: -11px; }
+
+    .login-card { padding: 18px 24px 14px; }
+    .login-card-head { margin-bottom: 9px; }
+    .login-card-head h2 { font-size: clamp(1.22rem, 1.5vw, 1.38rem); }
+    .login-card-head p { font-size: .8rem; }
+    .login-field { margin-bottom: 7px; }
+    .login-body .form-control-lg { height: 42px; }
+    .login-options { margin-bottom: 8px; }
+    .btn-login { height: 42px; }
+    .demo-login { margin-top: 8px; padding-top: 7px; }
+    .demo-head { margin-bottom: 5px; }
+    .demo-card { padding: 5px 7px; }
+    .demo-icon { width: 26px; height: 26px; }
+    .login-footnote { margin-top: 6px; }
+    .login-footer { padding-bottom: 6px; }
+}
+
+/* Very short desktop windows — squeeze the full page into ~600px height */
+@media (min-width: 992px) and (max-height: 639.98px) {
+    .login-top { padding-top: 6px; }
+    .login-brand img { width: 34px; height: 34px; }
+    .login-brand-name { font-size: 1.12rem; }
+    .login-theme-toggle { width: 32px; height: 32px; }
+    .login-top-tag { padding: 4px 10px; font-size: .68rem; }
+    .showcase-eyebrow { padding: 4px 10px; font-size: .62rem; }
+    .login-showcase h1 { margin: 6px 0 5px; font-size: clamp(1.5rem, 2.4vw, 2rem); }
+    .showcase-lead { margin-bottom: 6px; font-size: .78rem; line-height: 1.4; }
+    .showcase-points { gap: 4px; margin-bottom: 6px; }
+    .showcase-points li { gap: 8px; padding: 3px 11px 3px 3px; }
+    .point-icon { width: 26px; height: 26px; border-radius: 8px; }
+    .point-icon svg { width: 14px; height: 14px; }
+    .showcase-points strong { font-size: .76rem; }
+    .showcase-points li div span { font-size: .66rem; }
+    .sw-top { padding: 5px 10px; }
+    .sw-title img { width: 16px; height: 16px; }
+    .sw-body { gap: 4px; padding: 6px; }
+    .sw-company { padding: 4px 7px; }
+    .sw-company-avatar { width: 26px; height: 26px; border-radius: 8px; }
+    .sw-company strong { font-size: .72rem; }
+    .sw-company small { font-size: .62rem; }
+    .sw-count { min-width: 20px; height: 20px; font-size: .62rem; }
+    .sw-chat { padding: 3px 7px; }
+    .sw-chat-name { font-size: .72rem; }
+    .float-card { gap: 6px; padding: 4px 9px 4px 4px; }
+    .float-icon { width: 22px; height: 22px; border-radius: 8px; }
+    .float-icon svg { width: 12px; height: 12px; }
+    .float-card strong { font-size: .66rem; }
+    .float-card small { font-size: .56rem; }
+    .float-card-blue { top: -8px; }
+    .float-card-red { bottom: -8px; }
+
+    .login-card { padding: 14px 22px 12px; }
+    .login-card-head { margin-bottom: 7px; }
+    .login-kicker { font-size: .62rem; }
+    .login-card-head h2 { font-size: 1.18rem; }
+    .login-card-head p { font-size: .76rem; }
+    .login-field { margin-bottom: 6px; }
+    .login-body .form-label { font-size: .74rem; }
+    .login-body .form-control-lg { height: 38px; font-size: .86rem; }
+    .login-options { margin-bottom: 7px; }
+    .btn-login { height: 38px; font-size: .88rem; }
+    .demo-login { margin-top: 7px; padding-top: 6px; }
+    .demo-head { margin-bottom: 4px; }
+    .demo-head > span { font-size: .69rem; }
+    .demo-card { padding: 4px 6px; }
+    .demo-icon { width: 24px; height: 24px; }
+    .demo-text strong { font-size: .7rem; }
+    .demo-creds code { font-size: .58rem; }
+    .demo-text small { font-size: .57rem; }
+    .login-footnote { margin-top: 5px; font-size: .64rem; }
+    .login-footer { padding-bottom: 4px; font-size: .66rem; }
+}
+
+/* Very short desktop windows — allow scrolling instead of clipping */
+@media (min-width: 992px) and (max-height: 539.98px) {
+    .login-body { height: auto; overflow: auto; }
+}
+
+/* Portal switch + footer links */
+.login-switch {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    margin: 13px 0 0;
+    color: var(--muted);
+    font-size: .78rem;
+    line-height: 1.4;
+    text-align: center;
+}
+.login-switch a {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--primary-ink);
+    font-weight: 700;
+    text-decoration: none;
+}
+.login-switch a:hover { text-decoration: underline; }
+.login-switch a svg { width: 13px; height: 13px; }
+.login-footer-links { display: inline-flex; align-items: center; gap: 4px 12px; margin-left: 10px; }
+.login-footer-links a { color: var(--muted); font-weight: 600; text-decoration: none; }
+.login-footer-links a:hover { color: var(--primary-ink); }
+
+@media (max-width: 479.98px) {
+    .login-switch { margin-top: 9px; font-size: .74rem; }
+    .login-footer-links { display: flex; justify-content: center; margin: 3px 0 0; }
+}
+
+/* ==========================================================================
+   Mobile / tablet one-screen fit — compact card so the whole sign-in page
+   (top bar, card, demo account, footnote, footer) fits a phone viewport.
+   ========================================================================== */
+@media (max-width: 991.98px) {
+    .login-body { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+    .login-top { padding: 10px 16px 2px; }
+    .login-theme-toggle { width: 36px; height: 36px; border-radius: 10px; }
+    .login-shell { flex: 1 1 0%; min-height: 0; align-items: center; gap: 0; padding: 4px 14px 6px; }
+
+    .login-card { max-width: 440px; padding: 18px 20px 14px; border-radius: 22px; }
+    .login-card::before { height: 4px; }
+    .login-card-mobile-brand { gap: 9px; margin-bottom: 8px; }
+    .login-card-mobile-brand img { width: 34px; height: 34px; border-radius: 10px; }
+    .login-card-mobile-brand > span { font-size: 1.14rem; }
+    .login-card-head { margin-bottom: 10px; }
+    .login-kicker { margin-bottom: 2px; font-size: .64rem; }
+    .login-card-head h2 { margin: 0 0 3px; font-size: 1.28rem; }
+    .login-card-head p { font-size: .8rem; line-height: 1.4; }
+    .login-field { margin-bottom: 9px; }
+    .label-row { margin-bottom: 4px; }
+    .login-body .form-label { margin-bottom: 3px; font-size: .78rem; }
+    .label-row .form-label { margin-bottom: 0; }
+    .login-body .form-control-lg { height: 44px; padding-left: 41px; border-radius: 12px; font-size: .9rem; }
+    .login-field .input-with-icon > svg { left: 14px; width: 17px; height: 17px; }
+    .label-row .text-link-btn { font-size: .76rem; }
+    .login-options { margin: 1px 0 10px; gap: 6px; }
+    .remember-check { gap: 7px; font-size: .8rem; }
+    .check-box { width: 18px; height: 18px; border-radius: 6px; }
+    .check-box svg { width: 12px; height: 12px; }
+    .login-secure-note { font-size: .7rem; }
+    .btn-login { height: 44px; border-radius: 12px; font-size: .93rem; }
+    .btn-login svg { width: 17px; height: 17px; }
+    .login-switch { margin-top: 8px; }
+
+    .demo-login { margin-top: 9px; padding-top: 8px; }
+    .demo-head { margin-bottom: 6px; }
+    .demo-head > span { font-size: .73rem; }
+    .demo-head small { font-size: .66rem; }
+    .demo-card { gap: 8px; padding: 6px 9px; border-radius: 12px; }
+    .demo-icon { width: 28px; height: 28px; border-radius: 9px; }
+    .demo-icon svg { width: 14px; height: 14px; }
+    .demo-text { gap: 0; line-height: 1.25; }
+    .demo-text strong { font-size: .76rem; }
+    .demo-creds { gap: 3px; font-size: .64rem; }
+    .demo-creds code { padding: 0 4px; font-size: .63rem; }
+    .demo-text small { font-size: .62rem; }
+    .demo-use { display: none; }
+
+    .login-footnote { margin: 8px 0 0; font-size: .67rem; line-height: 1.4; }
+    .login-footnote svg { width: 13px; height: 13px; }
+    .login-footer { padding: 4px 16px 8px; font-size: .68rem; }
+}
+
+@media (max-width: 399.98px) {
+    .login-secure-note { display: none; }
+}
+
+/* Short phones — tighten further */
+@media (max-width: 991.98px) and (max-height: 700px) {
+    .login-top { padding-top: 6px; padding-bottom: 0; }
+    .login-theme-toggle { width: 32px; height: 32px; }
+    .login-shell { padding: 2px 14px 4px; }
+    .login-card { padding: 14px 18px 10px; border-radius: 20px; }
+    .login-card-mobile-brand { margin-bottom: 5px; }
+    .login-card-mobile-brand img { width: 28px; height: 28px; border-radius: 8px; }
+    .login-card-mobile-brand > span { font-size: 1.02rem; }
+    .login-kicker { margin-bottom: 1px; font-size: .6rem; }
+    .login-card-head { margin-bottom: 7px; }
+    .login-card-head h2 { margin-bottom: 2px; font-size: 1.14rem; }
+    .login-card-head p { font-size: .75rem; }
+    .login-field { margin-bottom: 6px; }
+    .label-row { margin-bottom: 3px; }
+    .login-body .form-label { font-size: .74rem; }
+    .login-body .form-control-lg { height: 42px; font-size: .86rem; }
+    .login-options { margin-bottom: 7px; }
+    .remember-check { font-size: .76rem; }
+    .login-secure-note { font-size: .66rem; }
+    .btn-login { height: 42px; font-size: .88rem; }
+    .login-switch { margin-top: 6px; font-size: .72rem; }
+    .demo-login { margin-top: 7px; padding-top: 6px; }
+    .demo-head { margin-bottom: 4px; }
+    .demo-head > span { font-size: .69rem; }
+    .demo-card { padding: 4px 7px; }
+    .demo-icon { width: 25px; height: 25px; }
+    .demo-text strong { font-size: .72rem; }
+    .demo-creds, .demo-creds code { font-size: .6rem; }
+    .demo-text small { font-size: .58rem; }
+    .login-footnote { margin-top: 5px; font-size: .63rem; }
+    .login-footer { padding: 2px 14px 5px; font-size: .64rem; }
+}
+
+/* Very short mobile viewports (small phones, landscape) — scroll instead of clipping */
+@media (max-width: 991.98px) and (max-height: 599.98px) {
+    .login-body { height: auto; min-height: 100vh; min-height: 100dvh; overflow: auto; }
+    .login-shell { flex: 0 0 auto; padding-top: 8px; padding-bottom: 12px; }
+}

@@ -68,6 +68,9 @@ try {
             'email' => 'admin@promptvault.local',
             'password' => 'Admin@123',
             'role' => 'admin',
+            'plan' => 'business',
+            'subscription_status' => 'active',
+            'subscription_ends_at' => null,
         ],
         [
             'username' => 'manager',
@@ -75,12 +78,16 @@ try {
             'email' => 'manager@promptvault.local',
             'password' => 'Manager@123',
             'role' => 'manager',
+            'plan' => 'professional',
+            'subscription_status' => 'active',
+            'subscription_ends_at' => date('Y-m-d', time() + 30 * 86400),
         ],
     ];
 
     $checkUser = $pdo->prepare('SELECT id FROM users WHERE username = ?');
     $insertUser = $pdo->prepare(
-        'INSERT INTO users (username, display_name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)'
+        'INSERT INTO users (username, display_name, email, password_hash, role, plan, subscription_status, subscription_ends_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
 
     $createdUsers = 0;
@@ -95,6 +102,9 @@ try {
             $user['email'],
             password_hash($user['password'], PASSWORD_DEFAULT),
             $user['role'],
+            $user['plan'],
+            $user['subscription_status'],
+            $user['subscription_ends_at'],
         ]);
         $createdUsers++;
     }
@@ -147,12 +157,13 @@ try {
             ],
         ];
 
+        $ownerId = (int) $pdo->query("SELECT id FROM users WHERE username = 'manager' LIMIT 1")->fetchColumn();
         $insertCompany = $pdo->prepare(
-            'INSERT INTO companies (name, description, icon, color, created_at) VALUES (?, ?, ?, ?, ?)'
+            'INSERT INTO companies (user_id, name, description, icon, color, created_at) VALUES (?, ?, ?, ?, ?, ?)'
         );
         $insertChat = $pdo->prepare(
-            'INSERT INTO chats (company_id, name, platform, custom_platform, url, description, is_favorite, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO chats (company_id, project_id, name, platform, custom_platform, url, description, is_favorite, sort_order, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
 
         $now = time();
@@ -161,6 +172,7 @@ try {
 
         foreach ($companies as $company) {
             $insertCompany->execute([
+                $ownerId,
                 $company['name'],
                 $company['description'],
                 $company['icon'],
@@ -171,17 +183,19 @@ try {
 
             foreach ($company['chats'] as [$name, $platform, $custom, $url, $description, $favorite, $daysAgo, $hoursAgo]) {
                 $created = $now - $daysAgo * 86400 - $hoursAgo * 3600 - 17 * 60;
+                $chatTotal++;
                 $insertChat->execute([
                     $companyId,
+                    null,
                     $name,
                     $platform,
                     $custom,
                     $url,
                     $description,
                     $favorite,
+                    $chatTotal,
                     date('Y-m-d H:i:s', $created),
                 ]);
-                $chatTotal++;
             }
         }
 
@@ -192,9 +206,10 @@ try {
     }
 
     echo "\nPromptVault is ready.\n";
-    echo "  URL:      http://localhost/Prompt%20Manger/ (or your virtual host)\n";
-    echo "  Admin:    admin / Admin@123\n";
-    echo "  Manager:  manager / Manager@123\n";
+    echo "  URL:          http://localhost/Prompt%20Manger/ (or your virtual host)\n";
+    echo "  Website:      home.php\n";
+    echo "  Admin login:  admin-login.php  (admin / Admin@123)\n";
+    echo "  Client login: login.php        (manager / Manager@123)\n";
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();

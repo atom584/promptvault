@@ -8,7 +8,6 @@
     var THEME_KEY = 'pv-theme';
     var FLASH_KEY = 'pv-flash';
     var SIDEBAR_KEY = 'pv-sidebar-collapsed';
-    var SIDEBAR_COMPANIES_KEY = 'pv-sidebar-companies';
     var MAX_LOGO_BYTES = 2 * 1024 * 1024;
 
     /* ------------------------------------------------------------------
@@ -571,6 +570,209 @@
      * Sidebar (drawer, collapse, company accordions)
      * ------------------------------------------------------------------ */
 
+    /* ------------------------------------------------------------------
+     * Drag-to-reorder lists (sidebar companies, chat list)
+     * ------------------------------------------------------------------ */
+
+    function initDragSort(list, options) {
+        var rowSelector = options.rowSelector;
+        var handleSelector = options.handleSelector;
+        var idAttr = options.idAttr;
+        var dragRow = null;
+        var dragPointer = null;
+        var dragY = 0;
+        var orderBefore = null;
+        var dragMoved = false;
+
+        var scrollBox = (function () {
+            var el = list.parentElement;
+            while (el && el !== document.body && el !== document.documentElement) {
+                var oy = window.getComputedStyle(el).overflowY;
+                if (oy === 'auto' || oy === 'scroll') {
+                    return el;
+                }
+                el = el.parentElement;
+            }
+            return null;
+        })();
+
+        var autoScroll = function () {
+            if (!dragRow) {
+                return;
+            }
+            var edge = 60;
+            var top = 0;
+            var bottom = window.innerHeight;
+            if (scrollBox) {
+                var box = scrollBox.getBoundingClientRect();
+                top = box.top;
+                bottom = box.bottom;
+            }
+            var delta = 0;
+            if (dragY < top + edge) {
+                delta = -Math.min(16, Math.ceil((top + edge - dragY) / 4));
+            } else if (dragY > bottom - edge) {
+                delta = Math.min(16, Math.ceil((dragY - (bottom - edge)) / 4));
+            }
+            if (delta !== 0) {
+                if (scrollBox) {
+                    scrollBox.scrollTop += delta;
+                } else {
+                    window.scrollBy(0, delta);
+                }
+                placeDragRow(dragY);
+            }
+            window.requestAnimationFrame(autoScroll);
+        };
+
+        var rowIds = function () {
+            return $$(rowSelector, list).map(function (r) {
+                return parseInt(r.getAttribute(idAttr), 10);
+            }).filter(function (id) { return id > 0; });
+        };
+
+        var restoreOrder = function (rows) {
+            if (!rows) {
+                return;
+            }
+            rows.forEach(function (row) {
+                list.appendChild(row);
+            });
+        };
+
+        var persistOrder = function (rows) {
+            var ids = rowIds();
+            if (!rows || rows.map(function (r) { return parseInt(r.getAttribute(idAttr), 10); }).join(',') === ids.join(',')) {
+                return;
+            }
+            api(options.action, { body: { ids: ids.join(',') } }).catch(function (err) {
+                toast(err.message || options.errorMessage, 'error');
+                restoreOrder(rows);
+            });
+        };
+
+        var placeDragRow = function (y) {
+            var rows = $$(rowSelector, list);
+            var target = null;
+            for (var i = 0; i < rows.length; i++) {
+                var r = rows[i];
+                if (r === dragRow) {
+                    continue;
+                }
+                var rect = r.getBoundingClientRect();
+                if (y < rect.top + rect.height / 2) {
+                    target = r;
+                    break;
+                }
+            }
+            if (target) {
+                if (dragRow.nextElementSibling !== target) {
+                    list.insertBefore(dragRow, target);
+                    dragMoved = true;
+                }
+            } else if (list.lastElementChild !== dragRow) {
+                list.appendChild(dragRow);
+                dragMoved = true;
+            }
+        };
+
+        var endDrag = function (commit) {
+            if (!dragRow) {
+                return;
+            }
+            var row = dragRow;
+            var before = orderBefore;
+            dragRow = null;
+            dragPointer = null;
+            row.classList.remove('is-dragging');
+            list.classList.remove('is-sorting');
+            orderBefore = null;
+            if (commit && dragMoved) {
+                persistOrder(before);
+            } else if (!commit) {
+                restoreOrder(before);
+            }
+            dragMoved = false;
+        };
+
+        list.addEventListener('pointerdown', function (e) {
+            if (e.button > 0) {
+                return;
+            }
+            var handle = e.target.closest(handleSelector);
+            if (!handle) {
+                return;
+            }
+            var row = handle.closest(rowSelector);
+            if (!row) {
+                return;
+            }
+            e.preventDefault();
+            dragRow = row;
+            dragPointer = e.pointerId;
+            dragY = e.clientY;
+            orderBefore = $$(rowSelector, list);
+            dragMoved = false;
+            row.classList.add('is-dragging');
+            list.classList.add('is-sorting');
+            if (handle.setPointerCapture) {
+                try {
+                    handle.setPointerCapture(e.pointerId);
+                } catch (err) {}
+            }
+            window.requestAnimationFrame(autoScroll);
+        });
+
+        window.addEventListener('pointermove', function (e) {
+            if (!dragRow || e.pointerId !== dragPointer) {
+                return;
+            }
+            e.preventDefault();
+            dragY = e.clientY;
+            placeDragRow(dragY);
+        }, { passive: false });
+
+        window.addEventListener('pointerup', function (e) {
+            if (!dragRow || e.pointerId !== dragPointer) {
+                return;
+            }
+            endDrag(true);
+        });
+
+        window.addEventListener('pointercancel', function (e) {
+            if (!dragRow || e.pointerId !== dragPointer) {
+                return;
+            }
+            endDrag(false);
+        });
+
+        // Keyboard fallback on the handle: ArrowUp / ArrowDown
+        list.addEventListener('keydown', function (e) {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') {
+                return;
+            }
+            var handle = e.target.closest(handleSelector);
+            if (!handle) {
+                return;
+            }
+            var row = handle.closest(rowSelector);
+            if (!row) {
+                return;
+            }
+            var before = $$(rowSelector, list);
+            if (e.key === 'ArrowUp' && row.previousElementSibling) {
+                list.insertBefore(row, row.previousElementSibling);
+            } else if (e.key === 'ArrowDown' && row.nextElementSibling) {
+                list.insertBefore(row.nextElementSibling, row);
+            } else {
+                return;
+            }
+            e.preventDefault();
+            handle.focus();
+            persistOrder(before);
+        });
+    }
+
     function initSidebar() {
         var sidebar = document.getElementById('sidebar');
         var menuBtn = $('[data-sidebar-open]');
@@ -658,67 +860,39 @@
             });
         }
 
-        // Company accordions
-        var root = document.getElementById('sidebarCompanies');
-        if (!root) {
-            return;
-        }
-        var items = $$('.side-company', root);
-        var storedIds = null;
-        try {
-            var raw = storageGet(SIDEBAR_COMPANIES_KEY);
-            if (raw !== null) {
-                var parsed = JSON.parse(raw);
-                if (Array.isArray(parsed)) {
-                    storedIds = parsed.map(String);
+        // Companies dropdown
+        var companiesMenu = document.getElementById('sideCompaniesMenu');
+        if (companiesMenu) {
+            var companiesToggle = $('[data-companies-toggle]', companiesMenu);
+            var COMPANIES_MENU_KEY = 'pv-sidebar-companies-menu';
+            var storedMenuOpen = storageGet(COMPANIES_MENU_KEY);
+            if (storedMenuOpen === '1' || storedMenuOpen === '0') {
+                var menuOpen = storedMenuOpen === '1';
+                companiesMenu.classList.toggle('is-open', menuOpen);
+                if (companiesToggle) {
+                    companiesToggle.setAttribute('aria-expanded', menuOpen ? 'true' : 'false');
                 }
             }
-        } catch (e) { storedIds = null; }
-
-        var openIds = {};
-        if (storedIds) {
-            storedIds.forEach(function (id) { openIds[id] = true; });
-        }
-        items.forEach(function (item) {
-            var id = String(item.getAttribute('data-company-id') || '');
-            if (item.classList.contains('is-open')) {
-                openIds[id] = true;
+            if (companiesToggle) {
+                companiesToggle.addEventListener('click', function () {
+                    var open = companiesMenu.classList.toggle('is-open');
+                    companiesToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+                    storageSet(COMPANIES_MENU_KEY, open ? '1' : '0');
+                });
             }
-        });
+        }
 
-        function persistOpen() {
-            var ids = [];
-            items.forEach(function (item) {
-                if (item.classList.contains('is-open')) {
-                    ids.push(String(item.getAttribute('data-company-id') || ''));
-                }
+        // Company drag reorder
+        var companyList = document.getElementById('sidebarCompanies');
+        if (companyList) {
+            initDragSort(companyList, {
+                rowSelector: '.side-company-group',
+                handleSelector: '[data-company-drag]',
+                idAttr: 'data-company-id',
+                action: 'company.reorder',
+                errorMessage: 'Could not save the company order.'
             });
-            storageSet(SIDEBAR_COMPANIES_KEY, JSON.stringify(ids));
         }
-
-        items.forEach(function (item) {
-            var id = String(item.getAttribute('data-company-id') || '');
-            var isOpen = !!openIds[id];
-            item.classList.toggle('is-open', isOpen);
-            var toggle = $('[data-company-toggle]', item);
-            if (toggle) {
-                toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-            }
-        });
-
-        root.addEventListener('click', function (e) {
-            var toggle = e.target.closest('[data-company-toggle]');
-            if (!toggle) {
-                return;
-            }
-            var item = toggle.closest('.side-company');
-            if (!item) {
-                return;
-            }
-            var isOpen = item.classList.toggle('is-open');
-            toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-            persistOpen();
-        });
     }
 
     /* ------------------------------------------------------------------
@@ -804,6 +978,67 @@
                 }
             });
         });
+    }
+
+    /* ------------------------------------------------------------------
+     * Prompt ready on open (auto-generated from chat name + description)
+     * ------------------------------------------------------------------ */
+
+    function initPromptOnOpen() {
+        var modalEl = document.getElementById('promptModal');
+        var textEl = document.getElementById('promptModalText');
+        var nameEl = document.getElementById('promptModalChatName');
+        var subtitleEl = document.getElementById('promptModalSubtitle');
+        var copyBtn = document.getElementById('promptCopyBtn');
+        if (!modalEl || !textEl || !bootstrap) {
+            return;
+        }
+
+        document.addEventListener('click', function (e) {
+            var link = e.target.closest('a[data-prompt]');
+            if (!link) {
+                return;
+            }
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+                return;
+            }
+            var prompt = link.getAttribute('data-prompt') || '';
+            if (!prompt) {
+                return;
+            }
+            textEl.value = prompt;
+            if (nameEl) {
+                nameEl.textContent = link.getAttribute('data-chat-name') || 'this chat';
+            }
+            copyText(prompt).then(function (ok) {
+                if (subtitleEl) {
+                    subtitleEl.textContent = ok
+                        ? 'Copied to your clipboard — paste it straight into the chat.'
+                        : 'Copy the prompt below, then paste it into the chat.';
+                }
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            });
+        });
+
+        if (copyBtn) {
+            copyBtn.addEventListener('click', function () {
+                copyText(textEl.value).then(function (ok) {
+                    if (ok) {
+                        toast('Prompt copied to clipboard.', 'success');
+                        swapIcon(copyBtn, 'check');
+                        window.setTimeout(function () {
+                            if (copyBtn.isConnected) {
+                                swapIcon(copyBtn, 'copy');
+                            }
+                        }, 1500);
+                    } else {
+                        toast('Could not copy automatically. Select the prompt and copy it.', 'error');
+                        textEl.focus();
+                        textEl.select();
+                    }
+                });
+            });
+        }
     }
 
     /* ------------------------------------------------------------------
@@ -1133,6 +1368,153 @@
     }
 
     /* ------------------------------------------------------------------
+     * Project modal
+     * ------------------------------------------------------------------ */
+
+    var projectModalEl = document.getElementById('projectModal');
+    var projectForm = document.getElementById('projectForm');
+
+    var projectRefs = projectForm ? {
+        title: document.getElementById('projectModalTitle'),
+        subtitle: document.getElementById('projectModalSubtitle'),
+        error: document.getElementById('projectFormError'),
+        id: document.getElementById('projectId'),
+        company: document.getElementById('projectCompany'),
+        name: document.getElementById('projectName'),
+        submit: document.getElementById('projectSubmit')
+    } : null;
+
+    var projectState = { requestSeq: 0, fromFilter: false };
+
+    function resetProjectForm() {
+        if (!projectRefs) {
+            return;
+        }
+        projectForm.reset();
+        projectRefs.id.value = '';
+        resetBanner(projectRefs.error);
+        clearFieldErrors(projectForm);
+    }
+
+    function fillProjectForm(project) {
+        if (!projectRefs || !project) {
+            return;
+        }
+        projectRefs.id.value = String(project.id || '');
+        projectRefs.company.value = String(project.company_id || '');
+        projectRefs.name.value = project.name || '';
+        projectRefs.name.focus({ preventScroll: true });
+    }
+
+    function initProjectModal() {
+        if (!projectModalEl || !projectForm || !projectRefs) {
+            return;
+        }
+
+        bindErrorClearing(projectForm, projectRefs.error);
+
+        projectModalEl.addEventListener('show.bs.modal', function (event) {
+            var trigger = event.relatedTarget;
+            var mode = trigger && trigger.dataset && trigger.dataset.mode ? trigger.dataset.mode : 'create';
+            var seq = ++projectState.requestSeq;
+            resetProjectForm();
+
+            if (mode === 'edit' && trigger && trigger.dataset.id) {
+                projectRefs.title.textContent = 'Edit project';
+                projectRefs.subtitle.textContent = 'Rename this project or move it to another company.';
+                setLoading(projectRefs.submit, true, 'Loading…');
+                api('project.get', { params: { id: trigger.dataset.id } }).then(function (res) {
+                    if (seq !== projectState.requestSeq) {
+                        return;
+                    }
+                    setLoading(projectRefs.submit, false);
+                    fillProjectForm(res.project);
+                }).catch(function (err) {
+                    if (seq !== projectState.requestSeq) {
+                        return;
+                    }
+                    setLoading(projectRefs.submit, false);
+                    handleApiError(err, projectForm, projectRefs.error);
+                });
+            } else {
+                projectRefs.title.textContent = 'Add project';
+                projectRefs.subtitle.textContent = 'Group related chat links inside a company.';
+                var presetCompany = trigger && trigger.dataset ? trigger.dataset.companyId : '';
+                if (presetCompany) {
+                    var option = Array.prototype.find.call(projectRefs.company.options, function (opt) {
+                        return opt.value === String(presetCompany);
+                    });
+                    if (option) {
+                        projectRefs.company.value = String(presetCompany);
+                    }
+                }
+            }
+        });
+
+        projectModalEl.addEventListener('hidden.bs.modal', function () {
+            projectState.requestSeq++;
+            projectState.fromFilter = false;
+            setLoading(projectRefs.submit, false);
+        });
+
+        projectModalEl.addEventListener('shown.bs.modal', function () {
+            if (projectRefs.submit.disabled) {
+                return;
+            }
+            var active = document.activeElement;
+            if (!active || !projectModalEl.contains(active) || active === projectModalEl) {
+                projectRefs.name.focus({ preventScroll: true });
+            }
+        });
+
+        projectForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            clearFieldErrors(projectForm);
+            resetBanner(projectRefs.error);
+
+            var errors = {};
+            var companyId = projectRefs.company.value;
+            var name = projectRefs.name.value.trim();
+            if (!companyId) {
+                errors.company_id = 'Choose a company for this project.';
+            }
+            if (name === '') {
+                errors.name = 'Project name is required.';
+            }
+            if (Object.keys(errors).length) {
+                showFieldErrors(projectForm, errors);
+                focusFirstError(projectForm, errors);
+                return;
+            }
+
+            setLoading(projectRefs.submit, true, 'Saving…');
+            api('project.save', {
+                body: {
+                    id: projectRefs.id.value || '',
+                    company_id: companyId,
+                    name: name
+                }
+            }).then(function (res) {
+                queueFlash(res.message || 'Project saved successfully.', 'success');
+                if (projectState.fromFilter && res.project && res.project.id) {
+                    projectState.fromFilter = false;
+                    var url = new URL(window.location.href);
+                    ['company', 'q', 'platform', 'sort', 'p'].forEach(function (key) {
+                        url.searchParams.delete(key);
+                    });
+                    url.searchParams.set('project', res.project.id);
+                    window.location.href = url.toString();
+                    return;
+                }
+                window.location.reload();
+            }).catch(function (err) {
+                setLoading(projectRefs.submit, false);
+                handleApiError(err, projectForm, projectRefs.error);
+            });
+        });
+    }
+
+    /* ------------------------------------------------------------------
      * Chat modal
      * ------------------------------------------------------------------ */
 
@@ -1148,6 +1530,8 @@
         id: document.getElementById('chatId'),
         name: document.getElementById('chatName'),
         company: document.getElementById('chatCompany'),
+        project: document.getElementById('chatProject'),
+        projectHint: document.getElementById('chatProjectHint'),
         customWrap: document.getElementById('chatCustomWrap'),
         customPlatform: document.getElementById('chatCustomPlatform'),
         url: document.getElementById('chatUrl'),
@@ -1157,6 +1541,49 @@
     } : null;
 
     var chatState = { requestSeq: 0 };
+
+    var appProjects = Array.isArray(APP.projects) ? APP.projects : [];
+
+    function syncChatProjectOptions(selectedId) {
+        if (!chatRefs || !chatRefs.project) {
+            return;
+        }
+        var select = chatRefs.project;
+        var companyId = chatRefs.company.value;
+        var projects = companyId ? appProjects.filter(function (p) {
+            return String(p.company_id) === String(companyId);
+        }) : [];
+
+        select.innerHTML = '';
+        var placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = !companyId
+            ? 'Select company first'
+            : (projects.length ? 'Select project' : 'No projects in this company');
+        select.appendChild(placeholder);
+
+        projects.forEach(function (p) {
+            var opt = document.createElement('option');
+            opt.value = String(p.id);
+            opt.textContent = p.name;
+            select.appendChild(opt);
+        });
+
+        var noProjects = !!companyId && projects.length === 0;
+        if (chatRefs.projectHint) {
+            chatRefs.projectHint.hidden = !noProjects;
+        }
+
+        var wanted = selectedId ? String(selectedId) : '';
+        var hasWanted = !!wanted && projects.some(function (p) { return String(p.id) === wanted; });
+        if (hasWanted) {
+            select.value = wanted;
+        } else if (projects.length === 1) {
+            select.value = String(projects[0].id);
+        } else {
+            select.value = '';
+        }
+    }
 
     function selectedPlatform() {
         if (!chatForm) {
@@ -1209,6 +1636,7 @@
         resetBanner(chatRefs.error);
         clearFieldErrors(chatForm);
         syncPlatformUI();
+        syncChatProjectOptions('');
         updateChatCompanyGuard();
     }
 
@@ -1219,6 +1647,7 @@
         chatRefs.id.value = String(chat.id || '');
         chatRefs.name.value = chat.name || '';
         chatRefs.company.value = String(chat.company_id || '');
+        syncChatProjectOptions(chat.project_id || '');
         var radio = chatForm.querySelector('input[name="platform"][value="' + (chat.platform || 'chatgpt') + '"]');
         if (radio) {
             radio.checked = true;
@@ -1246,6 +1675,18 @@
         }
 
         bindErrorClearing(chatForm, chatRefs.error);
+
+        if (chatRefs.company && chatRefs.project) {
+            chatRefs.company.addEventListener('change', function () {
+                syncChatProjectOptions('');
+                var feedback = fieldFeedback(chatForm, 'project_id');
+                if (feedback) {
+                    feedback.textContent = '';
+                }
+                chatRefs.project.classList.remove('is-invalid');
+                resetBanner(chatRefs.error);
+            });
+        }
 
         $$('input[name="platform"]', chatForm).forEach(function (radio) {
             radio.addEventListener('change', function () {
@@ -1310,8 +1751,9 @@
                 });
             } else {
                 chatRefs.title.textContent = 'Add AI chat';
-                chatRefs.subtitle.textContent = 'Save an external conversation link under a company.';
+                chatRefs.subtitle.textContent = 'Save an external conversation link under a project.';
                 var preset = trigger && trigger.dataset ? trigger.dataset.companyId : '';
+                var presetProject = trigger && trigger.dataset ? trigger.dataset.projectId : '';
                 if (preset) {
                     var option = Array.prototype.find.call(chatRefs.company.options, function (opt) {
                         return opt.value === String(preset);
@@ -1319,6 +1761,11 @@
                     if (option) {
                         chatRefs.company.value = String(preset);
                     }
+                }
+                if (presetProject) {
+                    syncChatProjectOptions(presetProject);
+                } else {
+                    syncChatProjectOptions('');
                 }
             }
         });
@@ -1348,6 +1795,7 @@
             var errors = {};
             var name = chatRefs.name.value.trim();
             var companyId = chatRefs.company.value;
+            var projectId = chatRefs.project ? chatRefs.project.value : '';
             var platform = selectedPlatform();
             var customPlatform = chatRefs.customPlatform.value.trim();
             var url = chatRefs.url.value.trim();
@@ -1357,6 +1805,9 @@
             }
             if (!companyId) {
                 errors.company_id = 'Choose a company for this chat.';
+            }
+            if (!projectId) {
+                errors.project_id = 'Choose a project for this chat.';
             }
             if (url === '') {
                 errors.url = 'Chat URL is required.';
@@ -1384,6 +1835,7 @@
                 body: {
                     id: chatRefs.id.value || '',
                     company_id: companyId,
+                    project_id: projectId,
                     name: name,
                     platform: platform,
                     custom_platform: platform === 'custom' ? customPlatform : '',
@@ -1416,20 +1868,20 @@
         }
         var pending = null;
 
-        document.addEventListener('click', function (e) {
-            var trigger = e.target.closest('[data-action="delete-company"], [data-action="delete-chat"]');
-            if (!trigger) {
-                return;
-            }
-            e.preventDefault();
-            var isCompany = trigger.getAttribute('data-action') === 'delete-company';
+        function openConfirm(trigger) {
+            var actionType = trigger.getAttribute('data-action');
+            var isCompany = actionType === 'delete-company';
+            var isProject = actionType === 'delete-project';
+            var isClient = actionType === 'delete-client';
+            var isMember = actionType === 'delete-member';
             var name = trigger.getAttribute('data-name') || 'this item';
             var chats = parseInt(trigger.getAttribute('data-chats') || '0', 10) || 0;
 
             pending = {
-                type: isCompany ? 'company' : 'chat',
+                type: isCompany ? 'company' : (isProject ? 'project' : (isClient ? 'client' : (isMember ? 'member' : 'chat'))),
                 id: trigger.getAttribute('data-id') || '',
-                name: name
+                name: name,
+                redirect: trigger.getAttribute('data-redirect') || ''
             };
 
             if (isCompany) {
@@ -1437,6 +1889,17 @@
                 messageEl.textContent = chats > 0
                     ? '“' + name + '” and its ' + chats + ' saved ' + (chats === 1 ? 'chat' : 'chats') + ' will be permanently deleted. This can’t be undone.'
                     : '“' + name + '” will be permanently deleted. This can’t be undone.';
+            } else if (isProject) {
+                titleEl.textContent = 'Delete this project?';
+                messageEl.textContent = chats > 0
+                    ? '“' + name + '” will be deleted. Its ' + chats + ' saved ' + (chats === 1 ? 'chat' : 'chats') + ' will stay under the company without a project. This can’t be undone.'
+                    : '“' + name + '” will be deleted. This can’t be undone.';
+            } else if (isClient) {
+                titleEl.textContent = 'Delete this client?';
+                messageEl.textContent = '“' + name + '” will lose access and their login will be permanently deleted. This can’t be undone.';
+            } else if (isMember) {
+                titleEl.textContent = 'Remove this team member?';
+                messageEl.textContent = '“' + name + '” will lose access to your workspace right away. This can’t be undone.';
             } else {
                 titleEl.textContent = 'Delete this chat?';
                 messageEl.textContent = '“' + name + '” will be permanently deleted. This can’t be undone.';
@@ -1444,12 +1907,32 @@
             setLoading(actionBtn, false);
             var labelSpan = actionBtn.querySelector('span');
             if (labelSpan) {
-                labelSpan.textContent = isCompany ? 'Delete company' : 'Delete chat';
+                labelSpan.textContent = isCompany ? 'Delete company' : (isProject ? 'Delete project' : (isClient ? 'Delete client' : (isMember ? 'Remove member' : 'Delete chat')));
                 actionBtn.dataset.idleLabel = labelSpan.textContent;
             }
             if (bootstrap) {
                 bootstrap.Modal.getOrCreateInstance(modalEl).show(trigger);
             }
+        }
+
+        document.addEventListener('click', function (e) {
+            var trigger = e.target.closest('[data-action="delete-company"], [data-action="delete-chat"], [data-action="delete-project"], [data-action="delete-client"], [data-action="delete-member"]');
+            if (!trigger) {
+                return;
+            }
+            e.preventDefault();
+            var parentModal = trigger.closest('.modal.show');
+            if (parentModal && parentModal !== modalEl && bootstrap) {
+                var parentInstance = bootstrap.Modal.getInstance(parentModal);
+                if (parentInstance) {
+                    parentModal.addEventListener('hidden.bs.modal', function () {
+                        openConfirm(trigger);
+                    }, { once: true });
+                    parentInstance.hide();
+                    return;
+                }
+            }
+            openConfirm(trigger);
         });
 
         modalEl.addEventListener('hidden.bs.modal', function () {
@@ -1462,11 +1945,15 @@
                 return;
             }
             var current = pending;
-            var action = current.type === 'company' ? 'company.delete' : 'chat.delete';
+            var action = current.type === 'company' ? 'company.delete' : (current.type === 'project' ? 'project.delete' : (current.type === 'client' ? 'client.delete' : (current.type === 'member' ? 'member.delete' : 'chat.delete')));
             setLoading(actionBtn, true, 'Deleting…');
             api(action, { body: { id: current.id } }).then(function (res) {
                 pending = null;
                 queueFlash(res.message || 'Deleted successfully.', 'success');
+                if (current.redirect) {
+                    window.location.href = current.redirect;
+                    return;
+                }
                 window.location.reload();
             }).catch(function (err) {
                 setLoading(actionBtn, false);
@@ -1510,6 +1997,566 @@
     }
 
     /* ------------------------------------------------------------------
+     * Client accounts (admin dashboard)
+     * ------------------------------------------------------------------ */
+
+    var clientModalEl = document.getElementById('clientModal');
+    var clientForm = document.getElementById('clientForm');
+    var clientRefs = clientForm ? {
+        title: document.getElementById('clientModalTitle'),
+        subtitle: document.getElementById('clientModalSubtitle'),
+        error: document.getElementById('clientFormError'),
+        id: document.getElementById('clientId'),
+        name: document.getElementById('clientName'),
+        username: document.getElementById('clientUsername'),
+        email: document.getElementById('clientEmail'),
+        password: document.getElementById('clientPassword'),
+        passwordReq: document.getElementById('clientPasswordReq'),
+        passwordHint: document.getElementById('clientPasswordHint'),
+        plan: document.getElementById('clientPlan'),
+        status: document.getElementById('clientStatus'),
+        endsAt: document.getElementById('clientEndsAt'),
+        submit: document.getElementById('clientSubmit')
+    } : null;
+    var clientState = { requestSeq: 0 };
+
+    function resetClientForm() {
+        if (!clientRefs) {
+            return;
+        }
+        clientForm.reset();
+        clientRefs.id.value = '';
+        resetBanner(clientRefs.error);
+        clearFieldErrors(clientForm);
+    }
+
+    function fillClientForm(client) {
+        if (!clientRefs || !client) {
+            return;
+        }
+        clientRefs.id.value = client.id || '';
+        clientRefs.name.value = client.display_name || '';
+        clientRefs.username.value = client.username || '';
+        clientRefs.email.value = client.email || '';
+        clientRefs.plan.value = client.plan || 'starter';
+        clientRefs.status.value = client.status || 'active';
+        clientRefs.endsAt.value = client.ends_at || '';
+    }
+
+    function initClientModal() {
+        if (!clientModalEl || !clientForm || !clientRefs) {
+            return;
+        }
+        bindErrorClearing(clientForm, clientRefs.error);
+
+        clientModalEl.addEventListener('show.bs.modal', function (event) {
+            var trigger = event.relatedTarget;
+            var mode = trigger && trigger.dataset && trigger.dataset.mode ? trigger.dataset.mode : 'create';
+            var seq = ++clientState.requestSeq;
+            resetClientForm();
+
+            if (mode === 'edit' && trigger && trigger.dataset.id) {
+                clientRefs.title.textContent = 'Edit client';
+                clientRefs.subtitle.textContent = 'Update account details, plan or subscription.';
+                clientRefs.password.required = false;
+                if (clientRefs.passwordReq) {
+                    clientRefs.passwordReq.hidden = true;
+                }
+                clientRefs.password.placeholder = 'Leave blank to keep the current password';
+                if (clientRefs.passwordHint) {
+                    clientRefs.passwordHint.textContent = 'Only fill this to set a new password for the client.';
+                }
+                setLoading(clientRefs.submit, true, 'Loading…');
+                api('client.get', { params: { id: trigger.dataset.id } }).then(function (res) {
+                    if (seq !== clientState.requestSeq) {
+                        return;
+                    }
+                    setLoading(clientRefs.submit, false);
+                    fillClientForm(res.client);
+                }).catch(function (err) {
+                    if (seq !== clientState.requestSeq) {
+                        return;
+                    }
+                    setLoading(clientRefs.submit, false);
+                    handleApiError(err, clientForm, clientRefs.error);
+                });
+            } else {
+                clientRefs.title.textContent = 'Add client';
+                clientRefs.subtitle.textContent = 'Create a client login, subscription and private workspace.';
+                clientRefs.password.required = true;
+                if (clientRefs.passwordReq) {
+                    clientRefs.passwordReq.hidden = false;
+                }
+                clientRefs.password.placeholder = 'At least 8 characters with a letter and a number';
+                if (clientRefs.passwordHint) {
+                    clientRefs.passwordHint.textContent = 'The client signs in with this on the client login page. Their workspace is private to them.';
+                }
+            }
+        });
+
+        clientModalEl.addEventListener('hidden.bs.modal', function () {
+            clientState.requestSeq++;
+            setLoading(clientRefs.submit, false);
+        });
+
+        clientForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            clearFieldErrors(clientForm);
+            resetBanner(clientRefs.error);
+
+            var errors = {};
+            var displayName = clientRefs.name.value.trim();
+            var username = clientRefs.username.value.trim();
+            var password = clientRefs.password.value;
+            var id = clientRefs.id.value || '';
+            if (displayName === '') {
+                errors.display_name = 'Display name is required.';
+            }
+            if (username === '') {
+                errors.username = 'Username is required.';
+            } else if (!/^[A-Za-z0-9._-]{3,30}$/.test(username)) {
+                errors.username = 'Use 3–30 letters, numbers, dots, dashes or underscores.';
+            }
+            if (!id && password === '') {
+                errors.password = 'Password is required for a new client.';
+            } else if (password !== '' && (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password))) {
+                errors.password = 'Password needs at least 8 characters with a letter and a number.';
+            }
+            if (Object.keys(errors).length) {
+                showFieldErrors(clientForm, errors);
+                focusFirstError(clientForm, errors);
+                return;
+            }
+
+            setLoading(clientRefs.submit, true, 'Saving…');
+            api('client.save', {
+                body: {
+                    id: id,
+                    display_name: displayName,
+                    username: username,
+                    email: clientRefs.email.value.trim(),
+                    password: password,
+                    plan: clientRefs.plan.value,
+                    subscription_status: clientRefs.status.value,
+                    subscription_ends_at: clientRefs.endsAt.value
+                }
+            }).then(function (res) {
+                queueFlash(res.message || 'Client saved successfully.', 'success');
+                window.location.reload();
+            }).catch(function (err) {
+                setLoading(clientRefs.submit, false);
+                handleApiError(err, clientForm, clientRefs.error);
+            });
+        });
+    }
+
+    function initClientStatusToggle() {
+        document.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-action="toggle-client-status"]');
+            if (!btn) {
+                return;
+            }
+            e.preventDefault();
+            if (btn.dataset.busy === '1') {
+                return;
+            }
+            btn.dataset.busy = '1';
+            btn.disabled = true;
+            api('client.toggle_status', { body: { id: btn.getAttribute('data-id') || '' } }).then(function (res) {
+                queueFlash(res.message || 'Client status updated.', 'success');
+                window.location.reload();
+            }).catch(function (err) {
+                delete btn.dataset.busy;
+                btn.disabled = false;
+                handleApiError(err);
+            });
+        });
+    }
+
+    /* ------------------------------------------------------------------
+     * Team members (workspace owner)
+     * ------------------------------------------------------------------ */
+
+    var memberModalEl = document.getElementById('memberModal');
+    var memberForm = document.getElementById('memberForm');
+    var memberRefs = memberForm ? {
+        title: document.getElementById('memberModalTitle'),
+        subtitle: document.getElementById('memberModalSubtitle'),
+        error: document.getElementById('memberFormError'),
+        id: document.getElementById('memberId'),
+        name: document.getElementById('memberName'),
+        username: document.getElementById('memberUsername'),
+        email: document.getElementById('memberEmail'),
+        password: document.getElementById('memberPassword'),
+        passwordReq: document.getElementById('memberPasswordReq'),
+        passwordHint: document.getElementById('memberPasswordHint'),
+        companiesAll: document.getElementById('memberCompaniesAll'),
+        submit: document.getElementById('memberSubmit')
+    } : null;
+    var memberState = { requestSeq: 0 };
+
+    function memberPermissionBoxes() {
+        return $$('input[name="permissions[]"]', memberForm);
+    }
+
+    function memberCompanyBoxes() {
+        return $$('input[name="company_ids[]"]', memberForm);
+    }
+
+    function memberCompanyPick(companyBox) {
+        return companyBox ? companyBox.closest('.company-pick') : null;
+    }
+
+    function memberScopePanel(pick) {
+        return pick ? pick.querySelector('.company-scope') : null;
+    }
+
+    function memberCompanyProjects(pick) {
+        return pick ? $$('input[data-project-input]', pick) : [];
+    }
+
+    function memberCompanyChats(pick) {
+        return pick ? $$('input[data-chat-input]', pick) : [];
+    }
+
+    function memberProjectChats(pick, projectGroup) {
+        return projectGroup ? $$('input[data-chat-input]', projectGroup) : [];
+    }
+
+    function syncMemberProjectCard(projectBox) {
+        if (!projectBox || projectBox.dataset.projectHasChats !== '1') {
+            return;
+        }
+        var group = projectBox.closest('.scope-project');
+        var chats = memberProjectChats(projectBox.closest('.company-pick'), group);
+        var checked = chats.filter(function (box) { return box.checked; }).length;
+        var partial = checked > 0 && checked < chats.length;
+        projectBox.checked = chats.length > 0 && checked === chats.length;
+        projectBox.indeterminate = partial;
+        var card = projectBox.closest('.tick-card');
+        if (card) {
+            card.classList.toggle('is-partial', partial);
+        }
+    }
+
+    function syncMemberProjectCards(pick) {
+        memberCompanyProjects(pick).forEach(syncMemberProjectCard);
+    }
+
+    function setMemberCompanyOpen(pick, open, tickInner) {
+        if (!pick) {
+            return;
+        }
+        var panel = memberScopePanel(pick);
+        var companyBox = pick.querySelector('input[name="company_ids[]"]');
+        if (panel) {
+            panel.hidden = !open;
+        }
+        pick.classList.toggle('is-open', open);
+        pick.classList.remove('is-partial');
+        if (companyBox && companyBox.checked !== open) {
+            companyBox.checked = open;
+        }
+        var projects = memberCompanyProjects(pick);
+        var chats = memberCompanyChats(pick);
+        if (!open) {
+            projects.forEach(function (box) {
+                box.checked = false;
+                box.indeterminate = false;
+                var card = box.closest('.tick-card');
+                if (card) {
+                    card.classList.remove('is-partial');
+                }
+            });
+            chats.forEach(function (box) { box.checked = false; });
+        } else if (tickInner) {
+            projects.forEach(function (box) {
+                box.checked = true;
+                box.indeterminate = false;
+                var card = box.closest('.tick-card');
+                if (card) {
+                    card.classList.remove('is-partial');
+                }
+            });
+            chats.forEach(function (box) { box.checked = true; });
+        }
+        syncMemberProjectCards(pick);
+    }
+
+    function syncMemberCompaniesAll() {
+        if (!memberRefs || !memberRefs.companiesAll) {
+            return;
+        }
+        var boxes = memberCompanyBoxes();
+        var checked = boxes.filter(function (box) { return box.checked; }).length;
+        memberRefs.companiesAll.checked = boxes.length > 0 && checked === boxes.length;
+        memberRefs.companiesAll.indeterminate = checked > 0 && checked < boxes.length;
+        var card = memberRefs.companiesAll.closest('.tick-card');
+        if (card) {
+            card.classList.toggle('is-partial', memberRefs.companiesAll.indeterminate);
+        }
+    }
+
+    function resetMemberForm() {
+        if (!memberRefs) {
+            return;
+        }
+        memberForm.reset();
+        memberRefs.id.value = '';
+        memberPermissionBoxes().forEach(function (box) { box.checked = false; });
+        memberCompanyBoxes().forEach(function (box) {
+            box.checked = false;
+            var pick = memberCompanyPick(box);
+            var panel = memberScopePanel(pick);
+            if (panel) {
+                panel.hidden = true;
+            }
+            if (pick) {
+                pick.classList.remove('is-open', 'is-partial');
+            }
+        });
+        memberCompanyBoxes().forEach(function (box) {
+            var pick = memberCompanyPick(box);
+            memberCompanyProjects(pick).forEach(function (p) {
+                p.checked = false;
+                p.indeterminate = false;
+                var card = p.closest('.tick-card');
+                if (card) {
+                    card.classList.remove('is-partial');
+                }
+            });
+            memberCompanyChats(pick).forEach(function (c) { c.checked = false; });
+            syncMemberProjectCards(pick);
+        });
+        syncMemberCompaniesAll();
+        resetBanner(memberRefs.error);
+        clearFieldErrors(memberForm);
+    }
+
+    function fillMemberForm(member) {
+        if (!memberRefs || !member) {
+            return;
+        }
+        resetMemberForm();
+        memberRefs.id.value = member.id || '';
+        memberRefs.name.value = member.display_name || '';
+        memberRefs.username.value = member.username || '';
+        memberRefs.email.value = member.email || '';
+        var perms = member.permissions || [];
+        memberPermissionBoxes().forEach(function (box) {
+            box.checked = perms.indexOf(box.value) !== -1;
+        });
+        var companyIds = (member.company_ids || []).map(String);
+        memberCompanyBoxes().forEach(function (box) {
+            var open = companyIds.indexOf(box.value) !== -1;
+            box.checked = open;
+            var pick = memberCompanyPick(box);
+            var panel = memberScopePanel(pick);
+            if (panel) {
+                panel.hidden = !open;
+            }
+            if (pick) {
+                pick.classList.toggle('is-open', open);
+            }
+        });
+        var projectIds = (member.project_ids || []).map(String);
+        var chatIds = (member.chat_ids || []).map(String);
+        memberCompanyChats(memberForm).forEach(function (box) {
+            box.checked = chatIds.indexOf(box.value) !== -1;
+        });
+        memberCompanyProjects(memberForm).forEach(function (box) {
+            box.checked = projectIds.indexOf(box.value) !== -1;
+            syncMemberProjectCard(box);
+        });
+        syncMemberCompaniesAll();
+    }
+
+    function initMemberModal() {
+        if (!memberModalEl || !memberForm || !memberRefs) {
+            return;
+        }
+        bindErrorClearing(memberForm, memberRefs.error);
+
+        memberForm.addEventListener('change', function (e) {
+            var target = e.target;
+            if (!target) {
+                return;
+            }
+            if (target.name === 'company_ids[]') {
+                var pick = memberCompanyPick(target);
+                setMemberCompanyOpen(pick, target.checked, target.checked);
+                if (pick) {
+                    pick.classList.remove('is-partial');
+                }
+                syncMemberCompaniesAll();
+                var feedback = fieldFeedback(memberForm, 'company_ids');
+                if (feedback) {
+                    feedback.textContent = '';
+                }
+            }
+            if (target.matches && target.matches('input[data-project-input]')) {
+                var projectPick = target.closest('.company-pick');
+                if (target.dataset.projectHasChats === '1') {
+                    var group = target.closest('.scope-project');
+                    memberProjectChats(projectPick, group).forEach(function (box) {
+                        box.checked = target.checked;
+                    });
+                    syncMemberProjectCard(target);
+                }
+            }
+            if (target.matches && target.matches('input[data-chat-input]')) {
+                var chatPick = target.closest('.company-pick');
+                var chatProjectId = target.dataset.chatProject;
+                if (chatPick && chatProjectId && chatProjectId !== '0') {
+                    var parentBox = chatPick.querySelector('input[data-project-input][value="' + chatProjectId + '"]');
+                    syncMemberProjectCard(parentBox);
+                }
+            }
+            if (target.name === 'permissions[]') {
+                var permFeedback = fieldFeedback(memberForm, 'permissions');
+                if (permFeedback) {
+                    permFeedback.textContent = '';
+                }
+            }
+        });
+
+        if (memberRefs.companiesAll) {
+            memberRefs.companiesAll.addEventListener('change', function () {
+                var checked = memberRefs.companiesAll.checked;
+                memberCompanyBoxes().forEach(function (box) {
+                    box.checked = checked;
+                    setMemberCompanyOpen(memberCompanyPick(box), checked, checked);
+                    var pick = memberCompanyPick(box);
+                    if (pick) {
+                        pick.classList.remove('is-partial');
+                    }
+                });
+                memberRefs.companiesAll.indeterminate = false;
+                var allCard = memberRefs.companiesAll.closest('.tick-card');
+                if (allCard) {
+                    allCard.classList.remove('is-partial');
+                }
+                var feedback = fieldFeedback(memberForm, 'company_ids');
+                if (feedback) {
+                    feedback.textContent = '';
+                }
+            });
+        }
+
+        memberModalEl.addEventListener('show.bs.modal', function (event) {
+            var trigger = event.relatedTarget;
+            var mode = trigger && trigger.dataset && trigger.dataset.mode ? trigger.dataset.mode : 'create';
+            var seq = ++memberState.requestSeq;
+            resetMemberForm();
+
+            if (mode === 'edit' && trigger && trigger.dataset.id) {
+                memberRefs.title.textContent = 'Edit team member';
+                memberRefs.subtitle.textContent = 'Update their details, permissions or company access.';
+                memberRefs.password.required = false;
+                if (memberRefs.passwordReq) {
+                    memberRefs.passwordReq.hidden = true;
+                }
+                memberRefs.password.placeholder = 'Leave blank to keep the current password';
+                if (memberRefs.passwordHint) {
+                    memberRefs.passwordHint.textContent = 'Only fill this to set a new password for this member.';
+                }
+                setLoading(memberRefs.submit, true, 'Loading…');
+                api('member.get', { params: { id: trigger.dataset.id } }).then(function (res) {
+                    if (seq !== memberState.requestSeq) {
+                        return;
+                    }
+                    setLoading(memberRefs.submit, false);
+                    fillMemberForm(res.member);
+                }).catch(function (err) {
+                    if (seq !== memberState.requestSeq) {
+                        return;
+                    }
+                    setLoading(memberRefs.submit, false);
+                    handleApiError(err, memberForm, memberRefs.error);
+                });
+            } else {
+                memberRefs.title.textContent = 'Add team member';
+                memberRefs.subtitle.textContent = 'Give someone access to your workspace with their own login.';
+                memberRefs.password.required = true;
+                if (memberRefs.passwordReq) {
+                    memberRefs.passwordReq.hidden = false;
+                }
+                memberRefs.password.placeholder = '8+ characters, letter + number';
+                if (memberRefs.passwordHint) {
+                    memberRefs.passwordHint.textContent = 'They sign in with this on the client login page.';
+                }
+            }
+        });
+
+        memberModalEl.addEventListener('hidden.bs.modal', function () {
+            memberState.requestSeq++;
+            setLoading(memberRefs.submit, false);
+        });
+
+        memberForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            clearFieldErrors(memberForm);
+            resetBanner(memberRefs.error);
+
+            var errors = {};
+            var displayName = memberRefs.name.value.trim();
+            var username = memberRefs.username.value.trim();
+            var password = memberRefs.password.value;
+            var id = memberRefs.id.value || '';
+            if (displayName === '') {
+                errors.display_name = 'Full name is required.';
+            }
+            if (username === '') {
+                errors.username = 'Username is required.';
+            } else if (!/^[A-Za-z0-9._-]{3,30}$/.test(username)) {
+                errors.username = 'Use 3–30 letters, numbers, dots, dashes or underscores.';
+            }
+            if (!id && password === '') {
+                errors.password = 'Password is required for a new team member.';
+            } else if (password !== '' && (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password))) {
+                errors.password = 'Password needs at least 8 characters with a letter and a number.';
+            }
+            var permissions = memberPermissionBoxes().filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+            var companyIds = memberCompanyBoxes().filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+            if (!companyIds.length) {
+                errors.company_ids = 'Tick at least one company this member can access.';
+            }
+            var projectIds = $$('input[data-project-input]', memberForm).filter(function (box) {
+                return box.checked && companyIds.indexOf(box.dataset.projectCompany) !== -1;
+            }).map(function (box) { return box.value; });
+            var chatIds = $$('input[data-chat-input]', memberForm).filter(function (box) {
+                return box.checked && companyIds.indexOf(box.dataset.chatCompany) !== -1;
+            }).map(function (box) { return box.value; });
+            if (Object.keys(errors).length) {
+                showFieldErrors(memberForm, errors);
+                focusFirstError(memberForm, errors);
+                return;
+            }
+
+            setLoading(memberRefs.submit, true, 'Saving…');
+            api('member.save', {
+                body: {
+                    id: id,
+                    display_name: displayName,
+                    username: username,
+                    email: memberRefs.email.value.trim(),
+                    password: password,
+                    permissions: permissions,
+                    company_ids: companyIds,
+                    project_ids: projectIds,
+                    chat_ids: chatIds
+                }
+            }).then(function (res) {
+                queueFlash(res.message || 'Team member saved successfully.', 'success');
+                window.location.reload();
+            }).catch(function (err) {
+                setLoading(memberRefs.submit, false);
+                handleApiError(err, memberForm, memberRefs.error);
+            });
+        });
+    }
+
+    /* ------------------------------------------------------------------
      * Global search palette
      * ------------------------------------------------------------------ */
 
@@ -1519,7 +2566,7 @@
         var heading = document.getElementById('paletteHeading');
         var countEl = document.getElementById('paletteCount');
         var resultsEl = document.getElementById('paletteResults');
-        if (!modalEl || !input || !resultsEl) {
+        if (!modalEl || !input || !resultsEl || !document.querySelector('[data-open-search]')) {
             return;
         }
 
@@ -1649,6 +2696,10 @@
                 a.setAttribute('role', 'option');
                 a.setAttribute('aria-selected', index === selectedIndex ? 'true' : 'false');
                 a.dataset.index = String(index);
+                if (item.prompt) {
+                    a.dataset.prompt = item.prompt;
+                }
+                a.dataset.chatName = item.name || '';
 
                 var tile = document.createElement('span');
                 tile.className = 'platform-tile platform-tile-sm tone-' + (item.platform_tone || 'custom');
@@ -1976,6 +3027,9 @@
     function initAutoSubmit() {
         $$('[data-auto-submit]').forEach(function (select) {
             select.addEventListener('change', function () {
+                if (select.value === '__add_project' || select.value === '__delete_project') {
+                    return;
+                }
                 var form = select.form || select.closest('form');
                 if (!form) {
                     return;
@@ -1989,6 +3043,63 @@
         });
     }
 
+    function initFilterAddProject() {
+        var select = document.querySelector('#chatFilters select[name="project"]');
+        if (!select || !projectModalEl) {
+            return;
+        }
+        var last = select.dataset.currentValue || '';
+        select.addEventListener('change', function () {
+            if (select.value === '__delete_project') {
+                select.value = last;
+                openFilterDeleteProject(last);
+                return;
+            }
+            if (select.value !== '__add_project') {
+                last = select.value;
+                return;
+            }
+            select.value = last;
+            var companySelect = select.form ? select.form.querySelector('select[name="company"]') : null;
+            var starter = document.createElement('button');
+            starter.type = 'button';
+            starter.dataset.mode = 'create';
+            if (companySelect && companySelect.value) {
+                starter.dataset.companyId = companySelect.value;
+            }
+            projectState.fromFilter = true;
+            bootstrap.Modal.getOrCreateInstance(projectModalEl).show(starter);
+        });
+    }
+
+    function openFilterDeleteProject(projectId) {
+        if (projectId) {
+            var projects = (window.PROMPT_APP && window.PROMPT_APP.projects) || [];
+            for (var i = 0; i < projects.length; i++) {
+                if (String(projects[i].id) === String(projectId)) {
+                    var url = new URL(window.location.href);
+                    url.searchParams.delete('project');
+                    var starter = document.createElement('button');
+                    starter.type = 'button';
+                    starter.hidden = true;
+                    starter.dataset.action = 'delete-project';
+                    starter.dataset.id = String(projects[i].id);
+                    starter.dataset.name = projects[i].name || 'this project';
+                    starter.dataset.chats = String(projects[i].chat_count || 0);
+                    starter.dataset.redirect = url.toString();
+                    document.body.appendChild(starter);
+                    starter.click();
+                    document.body.removeChild(starter);
+                    return;
+                }
+            }
+        }
+        var picker = document.getElementById('projectDeleteModal');
+        if (picker && bootstrap) {
+            bootstrap.Modal.getOrCreateInstance(picker).show();
+        }
+    }
+
     /* ------------------------------------------------------------------
      * Boot
      * ------------------------------------------------------------------ */
@@ -2000,16 +3111,33 @@
 
         initTheme();
         initSidebar();
+        $$('.chat-list').forEach(function (list) {
+            if (list.querySelector('[data-chat-drag]')) {
+                initDragSort(list, {
+                    rowSelector: '.chat-row',
+                    handleSelector: '[data-chat-drag]',
+                    idAttr: 'data-chat-id',
+                    action: 'chat.reorder',
+                    errorMessage: 'Could not save the chat order.'
+                });
+            }
+        });
         initCompanyCards();
         initCopyButtons();
+        initPromptOnOpen();
         initPasswordToggles();
         initCompanyModal();
+        initProjectModal();
         initChatModal();
+        initClientModal();
+        initMemberModal();
+        initClientStatusToggle();
         initDeleteConfirm();
         initFavoriteToggle();
         initPalette();
         initSettings();
         initAutoSubmit();
+        initFilterAddProject();
 
         hydrateIcons(document);
         consumeFlashes();

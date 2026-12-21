@@ -40,6 +40,43 @@ function api_input(): array
     return $_POST;
 }
 
+function api_require_admin(array $user): void
+{
+    if (($user['role'] ?? '') !== 'admin') {
+        api_error('Administrator access is required.', 403);
+    }
+}
+
+function api_require_client(array $user): void
+{
+    if (!in_array(($user['role'] ?? ''), ['manager', 'member'], true)) {
+        api_error('Client workspace access only. Sign in with a client account to manage companies, projects and chats.', 403);
+    }
+}
+
+function api_require_permission(array $workspace, string $permission): void
+{
+    if (empty($workspace['is_member'])) {
+        return;
+    }
+    $allowed = $permission === 'chats.manage' ? !empty($workspace['can_manage_chats']) : !empty($workspace['can_manage_companies']);
+    if (!$allowed) {
+        api_error(
+            $permission === 'chats.manage'
+                ? 'You do not have permission to manage chats. Ask your workspace owner for access.'
+                : 'You do not have permission to manage companies and projects. Ask your workspace owner for access.',
+            403
+        );
+    }
+}
+
+function api_require_team_owner(array $user): void
+{
+    if (($user['role'] ?? '') !== 'manager') {
+        api_error('Only the workspace owner can manage team members.', 403);
+    }
+}
+
 function delete_logo_file(?string $logoPath): void
 {
     $logoPath = trim((string) $logoPath);
@@ -56,8 +93,15 @@ $user = current_user();
 if (!$user) {
     api_error('Your session has expired. Please sign in again.', 401);
 }
+$workspace = workspace_context($user);
+if (($user['role'] ?? '') !== 'admin' && subscription_block_reason(workspace_owner($user)) !== null) {
+    api_error('Your subscription is suspended or expired. Please contact the administrator.', 403);
+}
 
 $action = (string) ($_GET['action'] ?? '');
+$ownerId = (int) $workspace['owner_id'];
+$allowedCompanyIds = $workspace['company_ids'];
+$workspaceScope = $workspace['scope'];
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? '');
@@ -70,12 +114,13 @@ try {
     switch ($action) {
         /* ----------------------------- Read ----------------------------- */
         case 'chats.search': {
+            api_require_client($user);
             $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
             $filters = ['sort' => 'newest', 'limit' => $q === '' ? 6 : 8];
             if ($q !== '') {
                 $filters['q'] = $q;
             }
-            $rows = get_chats($filters);
+            $rows = get_chats($filters, $ownerId, $workspaceScope);
             api_response([
                 'ok' => true,
                 'query' => $q,
@@ -84,8 +129,9 @@ try {
         }
 
         case 'chat.get': {
+            api_require_client($user);
             $id = (int) ($_GET['id'] ?? 0);
-            $row = $id > 0 ? get_chat_row($id) : null;
+            $row = $id > 0 ? get_chat_row($id, $ownerId, $workspaceScope) : null;
             if (!$row) {
                 api_error('Chat link not found.', 404);
             }
@@ -93,16 +139,29 @@ try {
         }
 
         case 'company.get': {
+            api_require_client($user);
             $id = (int) ($_GET['id'] ?? 0);
-            $row = $id > 0 ? get_company_row($id) : null;
+            $row = $id > 0 ? get_company_row($id, $ownerId, $workspaceScope) : null;
             if (!$row) {
                 api_error('Company not found.', 404);
             }
             api_response(['ok' => true, 'company' => present_company($row)]);
         }
 
+        case 'project.get': {
+            api_require_client($user);
+            $id = (int) ($_GET['id'] ?? 0);
+            $row = $id > 0 ? get_project_row($id, $ownerId, $workspaceScope) : null;
+            if (!$row) {
+                api_error('Project not found.', 404);
+            }
+            api_response(['ok' => true, 'project' => present_project($row)]);
+        }
+
         /* ---------------------------- Companies -------------------------- */
         case 'company.save': {
+            api_require_client($user);
+            api_require_permission($workspace, 'companies.manage');
             api_require_post();
             $input = api_input();
             $pdo = db();
@@ -110,7 +169,7 @@ try {
             $existing = null;
 
             if ($id > 0) {
-                $existing = get_company_row($id);
+                $existing = get_company_row($id, $ownerId, $workspaceScope);
                 if (!$existing) {
                     api_error('Company not found.', 404);
                 }
@@ -124,8 +183,8 @@ try {
             } elseif (mb_strlen($rawName) > 150) {
                 $errors['name'] = 'Company name must be 150 characters or fewer.';
             } else {
-                $dup = $pdo->prepare('SELECT id FROM companies WHERE name = ? AND id <> ? LIMIT 1');
-                $dup->execute([$rawName, $id]);
+                $dup = $pdo->prepare('SELECT id FROM companies WHERE user_id = ? AND name = ? AND id <> ? LIMIT 1');
+                $dup->execute([$ownerId, $rawName, $id]);
                 if ($dup->fetchColumn()) {
                     $errors['name'] = 'A company with this name already exists.';
                 }
@@ -228,9 +287,9 @@ try {
                     $message = 'Company updated successfully.';
                 } else {
                     $stmt = $pdo->prepare(
-                        'INSERT INTO companies (name, description, icon, color, logo_path) VALUES (?, ?, ?, ?, ?)'
+                        'INSERT INTO companies (user_id, name, description, icon, color, logo_path) VALUES (?, ?, ?, ?, ?, ?)'
                     );
-                    $stmt->execute([$name, $description, $icon, $color, $logoToStore]);
+                    $stmt->execute([$ownerId, $name, $description, $icon, $color, $logoToStore]);
                     $id = (int) $pdo->lastInsertId();
                     $message = 'Company added successfully.';
                 }
@@ -249,15 +308,17 @@ try {
                 delete_logo_file($oldLogo);
             }
 
-            $saved = get_company_row($id);
+            $saved = get_company_row($id, $ownerId);
             api_response(['ok' => true, 'message' => $message, 'company' => present_company($saved ?? [])]);
         }
 
         case 'company.delete': {
+            api_require_client($user);
+            api_require_permission($workspace, 'companies.manage');
             api_require_post();
             $input = api_input();
             $id = (int) ($input['id'] ?? 0);
-            $company = $id > 0 ? get_company_row($id) : null;
+            $company = $id > 0 ? get_company_row($id, $ownerId, $workspaceScope) : null;
             if (!$company) {
                 api_error('Company not found.', 404);
             }
@@ -272,8 +333,62 @@ try {
             ]);
         }
 
-        /* ------------------------------ Chats ---------------------------- */
-        case 'chat.save': {
+        case 'company.reorder': {
+            api_require_client($user);
+            api_require_permission($workspace, 'companies.manage');
+            api_require_post();
+            $input = api_input();
+            $raw = $input['ids'] ?? [];
+            if (is_string($raw)) {
+                $raw = explode(',', $raw);
+            }
+            if (!is_array($raw)) {
+                api_error('Invalid order payload.');
+            }
+            $ids = [];
+            foreach ($raw as $value) {
+                $cid = (int) $value;
+                if ($cid > 0 && !in_array($cid, $ids, true)) {
+                    $ids[] = $cid;
+                }
+            }
+
+            $pdo = db();
+            $existingSql = 'SELECT id FROM companies WHERE user_id = ?';
+            if ($allowedCompanyIds !== null) {
+                $existingSql .= $allowedCompanyIds
+                    ? ' AND id IN (' . implode(',', array_map('intval', $allowedCompanyIds)) . ')'
+                    : ' AND 1 = 0';
+            }
+            $existingStmt = $pdo->prepare($existingSql);
+            $existingStmt->execute([$ownerId]);
+            $existing = array_map('intval', $existingStmt->fetchAll(PDO::FETCH_COLUMN));
+            $ordered = array_values(array_intersect($ids, $existing));
+            if (count($ordered) !== count($existing)) {
+                api_error('Company list is out of date. Refresh the page and try again.', 409);
+            }
+
+            $pdo->beginTransaction();
+            try {
+                $stmt = $pdo->prepare('UPDATE companies SET sort_order = ? WHERE id = ?');
+                foreach ($ordered as $index => $cid) {
+                    $stmt->execute([$index + 1, $cid]);
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+
+            api_response(['ok' => true, 'message' => 'Company order saved.']);
+        }
+
+        /* ---------------------------- Projects --------------------------- */
+        case 'project.save': {
+            api_require_client($user);
+            api_require_permission($workspace, 'companies.manage');
             api_require_post();
             $input = api_input();
             $pdo = db();
@@ -281,7 +396,108 @@ try {
             $existing = null;
 
             if ($id > 0) {
-                $existing = get_chat_row($id);
+                $existing = get_project_row($id, $ownerId, $workspaceScope);
+                if (!$existing) {
+                    api_error('Project not found.', 404);
+                }
+            }
+
+            $errors = [];
+
+            $companyId = (int) ($input['company_id'] ?? 0);
+            $companyStmt = $pdo->prepare('SELECT id FROM companies WHERE id = ? AND user_id = ?');
+            $companyStmt->execute([$companyId, $ownerId]);
+            if (!$companyStmt->fetchColumn() || ($allowedCompanyIds !== null && !in_array($companyId, $allowedCompanyIds, true))) {
+                $errors['company_id'] = 'Choose a company for this project.';
+            }
+
+            $rawName = trim(preg_replace('/\s+/u', ' ', (string) ($input['name'] ?? '')) ?? '');
+            if ($rawName === '') {
+                $errors['name'] = 'Project name is required.';
+            } elseif (mb_strlen($rawName) > 150) {
+                $errors['name'] = 'Project name must be 150 characters or fewer.';
+            } elseif (!isset($errors['company_id'])) {
+                $dup = $pdo->prepare('SELECT id FROM projects WHERE company_id = ? AND name = ? AND id <> ? LIMIT 1');
+                $dup->execute([$companyId, $rawName, $id]);
+                if ($dup->fetchColumn()) {
+                    $errors['name'] = 'This company already has a project with that name.';
+                }
+            }
+
+            if ($errors) {
+                api_error('Please fix the highlighted fields and try again.', 422, $errors);
+            }
+
+            $pdo->beginTransaction();
+            try {
+                if ($existing) {
+                    $stmt = $pdo->prepare('UPDATE projects SET company_id = ?, name = ? WHERE id = ?');
+                    $stmt->execute([$companyId, $rawName, $id]);
+                    if ((int) $existing['company_id'] !== $companyId) {
+                        $pdo->prepare('UPDATE chats SET company_id = ? WHERE project_id = ?')->execute([$companyId, $id]);
+                    }
+                    $message = 'Project updated successfully.';
+                } else {
+                    $nextStmt = $pdo->prepare(
+                        'SELECT COALESCE(MAX(p.sort_order), 0) FROM projects p INNER JOIN companies co ON co.id = p.company_id WHERE co.user_id = ?'
+                    );
+                    $nextStmt->execute([$ownerId]);
+                    $nextOrder = (int) $nextStmt->fetchColumn() + 1;
+                    $stmt = $pdo->prepare('INSERT INTO projects (company_id, name, sort_order) VALUES (?, ?, ?)');
+                    $stmt->execute([$companyId, $rawName, $nextOrder]);
+                    $id = (int) $pdo->lastInsertId();
+                    if ($workspaceScope !== null) {
+                        $pdo->prepare('INSERT IGNORE INTO team_member_projects (member_id, project_id) VALUES (?, ?)')
+                            ->execute([(int) $user['id'], $id]);
+                    }
+                    $message = 'Project added successfully.';
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+
+            $saved = get_project_row($id, $ownerId);
+            api_response(['ok' => true, 'message' => $message, 'project' => present_project($saved ?? [])]);
+        }
+
+        case 'project.delete': {
+            api_require_client($user);
+            api_require_permission($workspace, 'companies.manage');
+            api_require_post();
+            $input = api_input();
+            $id = (int) ($input['id'] ?? 0);
+            $project = $id > 0 ? get_project_row($id, $ownerId, $workspaceScope) : null;
+            if (!$project) {
+                api_error('Project not found.', 404);
+            }
+            $count = (int) $project['chat_count'];
+            $stmt = db()->prepare('DELETE FROM projects WHERE id = ?');
+            $stmt->execute([$id]);
+
+            $message = '“' . $project['name'] . '” project deleted.';
+            if ($count > 0) {
+                $message .= ' ' . $count . ' ' . ($count === 1 ? 'chat is' : 'chats are')
+                    . ' still saved under “' . $project['company_name'] . '”.';
+            }
+            api_response(['ok' => true, 'message' => $message]);
+        }
+
+        /* ------------------------------ Chats ---------------------------- */
+        case 'chat.save': {
+            api_require_client($user);
+            api_require_permission($workspace, 'chats.manage');
+            api_require_post();
+            $input = api_input();
+            $pdo = db();
+            $id = (int) ($input['id'] ?? 0);
+            $existing = null;
+
+            if ($id > 0) {
+                $existing = get_chat_row($id, $ownerId, $workspaceScope);
                 if (!$existing) {
                     api_error('Chat link not found.', 404);
                 }
@@ -290,10 +506,25 @@ try {
             $errors = [];
 
             $companyId = (int) ($input['company_id'] ?? 0);
-            $companyStmt = $pdo->prepare('SELECT id FROM companies WHERE id = ?');
-            $companyStmt->execute([$companyId]);
-            if (!$companyStmt->fetchColumn()) {
+            $companyStmt = $pdo->prepare('SELECT id FROM companies WHERE id = ? AND user_id = ?');
+            $companyStmt->execute([$companyId, $ownerId]);
+            if (!$companyStmt->fetchColumn() || ($allowedCompanyIds !== null && !in_array($companyId, $allowedCompanyIds, true))) {
                 $errors['company_id'] = 'Choose a company for this chat.';
+            }
+
+            $projectId = (int) ($input['project_id'] ?? 0);
+            if ($projectId <= 0) {
+                $errors['project_id'] = 'Choose a project for this chat.';
+            } elseif (!isset($errors['company_id'])) {
+                $projectStmt = $pdo->prepare(
+                    'SELECT p.id FROM projects p INNER JOIN companies co ON co.id = p.company_id WHERE p.id = ? AND p.company_id = ? AND co.user_id = ?'
+                );
+                $projectStmt->execute([$projectId, $companyId, $ownerId]);
+                if (!$projectStmt->fetchColumn()) {
+                    $errors['project_id'] = 'Choose a project that belongs to this company.';
+                } elseif ($workspaceScope !== null && !in_array($projectId, $workspaceScope['projects'], true)) {
+                    $errors['project_id'] = 'Choose a project you have permission to use.';
+                }
             }
 
             $rawName = trim(preg_replace('/\s+/u', ' ', (string) ($input['name'] ?? '')) ?? '');
@@ -341,30 +572,41 @@ try {
             if ($existing) {
                 $stmt = $pdo->prepare(
                     'UPDATE chats
-                     SET company_id = ?, name = ?, platform = ?, custom_platform = ?, url = ?, description = ?, is_favorite = ?
+                     SET company_id = ?, project_id = ?, name = ?, platform = ?, custom_platform = ?, url = ?, description = ?, is_favorite = ?
                      WHERE id = ?'
                 );
-                $stmt->execute([$companyId, $name, $platform, $customPlatform, $url, $description, $isFavorite, $id]);
+                $stmt->execute([$companyId, $projectId, $name, $platform, $customPlatform, $url, $description, $isFavorite, $id]);
                 $message = 'Chat link updated successfully.';
             } else {
-                $stmt = $pdo->prepare(
-                    'INSERT INTO chats (company_id, name, platform, custom_platform, url, description, is_favorite)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)'
+                $nextStmt = $pdo->prepare(
+                    'SELECT COALESCE(MIN(ch.sort_order), 1) FROM chats ch INNER JOIN companies co ON co.id = ch.company_id WHERE co.user_id = ?'
                 );
-                $stmt->execute([$companyId, $name, $platform, $customPlatform, $url, $description, $isFavorite]);
+                $nextStmt->execute([$ownerId]);
+                $nextOrder = (int) $nextStmt->fetchColumn() - 1;
+                $stmt = $pdo->prepare(
+                    'INSERT INTO chats (company_id, project_id, name, platform, custom_platform, url, description, is_favorite, sort_order)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                );
+                $stmt->execute([$companyId, $projectId, $name, $platform, $customPlatform, $url, $description, $isFavorite, $nextOrder]);
                 $id = (int) $pdo->lastInsertId();
+                if ($workspaceScope !== null) {
+                    $pdo->prepare('INSERT IGNORE INTO team_member_chats (member_id, chat_id) VALUES (?, ?)')
+                        ->execute([(int) $user['id'], $id]);
+                }
                 $message = 'Chat link added successfully.';
             }
 
-            $saved = get_chat_row($id);
+            $saved = get_chat_row($id, $ownerId);
             api_response(['ok' => true, 'message' => $message, 'chat' => present_chat($saved ?? [])]);
         }
 
         case 'chat.delete': {
+            api_require_client($user);
+            api_require_permission($workspace, 'chats.manage');
             api_require_post();
             $input = api_input();
             $id = (int) ($input['id'] ?? 0);
-            $chat = $id > 0 ? get_chat_row($id) : null;
+            $chat = $id > 0 ? get_chat_row($id, $ownerId, $workspaceScope) : null;
             if (!$chat) {
                 api_error('Chat link not found.', 404);
             }
@@ -373,11 +615,76 @@ try {
             api_response(['ok' => true, 'message' => '“' . $chat['name'] . '” was deleted.']);
         }
 
+        case 'chat.reorder': {
+            api_require_client($user);
+            api_require_permission($workspace, 'chats.manage');
+            api_require_post();
+            $input = api_input();
+            $raw = $input['ids'] ?? [];
+            if (is_string($raw)) {
+                $raw = explode(',', $raw);
+            }
+            if (!is_array($raw)) {
+                api_error('Invalid order payload.');
+            }
+            $ids = [];
+            foreach ($raw as $value) {
+                $cid = (int) $value;
+                if ($cid > 0 && !in_array($cid, $ids, true)) {
+                    $ids[] = $cid;
+                }
+            }
+            if (!$ids) {
+                api_error('Invalid order payload.');
+            }
+
+            $pdo = db();
+            $existingSql = 'SELECT ch.id, ch.sort_order FROM chats ch INNER JOIN companies co ON co.id = ch.company_id WHERE co.user_id = ?';
+            if ($allowedCompanyIds !== null) {
+                $existingSql .= $allowedCompanyIds
+                    ? ' AND ch.company_id IN (' . implode(',', array_map('intval', $allowedCompanyIds)) . ')'
+                    : ' AND 1 = 0';
+            }
+            $existingParams = [$ownerId];
+            $existingSql .= scope_ids_clause('ch.id', scope_list($workspaceScope, 'chats'), $existingParams);
+            $existingStmt = $pdo->prepare($existingSql);
+            $existingStmt->execute($existingParams);
+            $existing = [];
+            foreach ($existingStmt->fetchAll() as $row) {
+                $existing[(int) $row['id']] = (int) $row['sort_order'];
+            }
+            if (count(array_diff($ids, array_keys($existing))) > 0) {
+                api_error('Chat list is out of date. Refresh the page and try again.', 409);
+            }
+
+            // Reuse the sort_order slots these chats already occupy so hidden/filtered chats keep their place.
+            $slots = array_map(static fn(int $cid): int => $existing[$cid], $ids);
+            sort($slots, SORT_NUMERIC);
+
+            $pdo->beginTransaction();
+            try {
+                $stmt = $pdo->prepare('UPDATE chats SET sort_order = ? WHERE id = ?');
+                foreach ($ids as $index => $cid) {
+                    $stmt->execute([$slots[$index], $cid]);
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+
+            api_response(['ok' => true, 'message' => 'Chat order saved.']);
+        }
+
         case 'chat.toggle_favorite': {
+            api_require_client($user);
+            api_require_permission($workspace, 'chats.manage');
             api_require_post();
             $input = api_input();
             $id = (int) ($input['id'] ?? 0);
-            $chat = $id > 0 ? get_chat_row($id) : null;
+            $chat = $id > 0 ? get_chat_row($id, $ownerId, $workspaceScope) : null;
             if (!$chat) {
                 api_error('Chat link not found.', 404);
             }
@@ -390,6 +697,391 @@ try {
                 'is_favorite' => $newValue === 1,
                 'message' => $newValue === 1 ? 'Added to favorites.' : 'Removed from favorites.',
             ]);
+        }
+
+        /* ------------------------------ Clients -------------------------- */
+        case 'client.get': {
+            api_require_admin($user);
+            $id = (int) ($_GET['id'] ?? 0);
+            $row = $id > 0 ? find_user_by_id($id) : null;
+            if (!$row || (string) $row['role'] !== 'manager') {
+                api_error('Client not found.', 404);
+            }
+            api_response(['ok' => true, 'client' => present_client($row)]);
+        }
+
+        case 'client.save': {
+            api_require_admin($user);
+            api_require_post();
+            $input = api_input();
+            $pdo = db();
+            $errors = [];
+            $id = (int) ($input['id'] ?? 0);
+            $existing = null;
+            if ($id > 0) {
+                $existing = find_user_by_id($id);
+                if (!$existing || (string) $existing['role'] !== 'manager') {
+                    api_error('Client not found.', 404);
+                }
+            }
+
+            $displayName = trim((string) preg_replace('/\s+/u', ' ', (string) ($input['display_name'] ?? '')) ?? '');
+            if ($displayName === '') {
+                $errors['display_name'] = 'Display name is required.';
+            } elseif (mb_strlen($displayName) > 100) {
+                $errors['display_name'] = 'Display name must be 100 characters or fewer.';
+            }
+
+            $username = trim((string) ($input['username'] ?? ''));
+            if ($username === '') {
+                $errors['username'] = 'Username is required.';
+            } elseif (!preg_match('/^[A-Za-z0-9._-]{3,30}$/', $username)) {
+                $errors['username'] = 'Use 3–30 letters, numbers, dots, dashes or underscores.';
+            } else {
+                $dup = $pdo->prepare('SELECT id FROM users WHERE username = ? AND id <> ? LIMIT 1');
+                $dup->execute([$username, $id]);
+                if ($dup->fetchColumn()) {
+                    $errors['username'] = 'That username is already taken.';
+                }
+            }
+
+            $email = trim((string) ($input['email'] ?? ''));
+            if ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 190)) {
+                $errors['email'] = 'Enter a valid email address (max 190 characters).';
+            }
+
+            $password = (string) ($input['password'] ?? '');
+            if (!$existing && $password === '') {
+                $errors['password'] = 'Password is required for a new client.';
+            } elseif ($password !== '' && (strlen($password) < 8 || strlen($password) > 72 || !preg_match('/[A-Za-z]/', $password) || !preg_match('/\d/', $password))) {
+                $errors['password'] = 'Password needs 8–72 characters with at least one letter and one number.';
+            }
+
+            $plans = subscription_plans();
+            $plan = (string) ($input['plan'] ?? 'starter');
+            if (!array_key_exists($plan, $plans)) {
+                $errors['plan'] = 'Choose a valid plan.';
+            }
+
+            $status = (string) ($input['subscription_status'] ?? 'active');
+            if (!array_key_exists($status, subscription_statuses())) {
+                $errors['subscription_status'] = 'Choose a valid status.';
+            }
+
+            $endsRaw = trim((string) ($input['subscription_ends_at'] ?? ''));
+            $endsAt = null;
+            if ($endsRaw !== '') {
+                $dt = DateTime::createFromFormat('Y-m-d', $endsRaw);
+                if (!$dt || $dt->format('Y-m-d') !== $endsRaw) {
+                    $errors['subscription_ends_at'] = 'Enter a valid renewal date.';
+                } else {
+                    $endsAt = $endsRaw;
+                }
+            }
+
+            if ($errors) {
+                api_error('Please fix the highlighted fields and try again.', 422, $errors);
+            }
+
+            if ($existing) {
+                $sql = 'UPDATE users SET display_name = ?, username = ?, email = ?, plan = ?, subscription_status = ?, subscription_ends_at = ?';
+                $params = [$displayName, $username, $email !== '' ? $email : null, $plan, $status, $endsAt];
+                if ($password !== '') {
+                    $sql .= ', password_hash = ?';
+                    $params[] = password_hash($password, PASSWORD_DEFAULT);
+                }
+                $sql .= ' WHERE id = ?';
+                $params[] = $id;
+                $pdo->prepare($sql)->execute($params);
+                if ($password !== '') {
+                    // Sign the client out of remembered sessions after a password reset.
+                    $del = $pdo->prepare('DELETE FROM remember_tokens WHERE user_id = ?');
+                    $del->execute([$id]);
+                }
+                $fresh = find_user_by_id($id);
+                api_response(['ok' => true, 'message' => 'Client updated successfully.', 'client' => present_client($fresh)]);
+            }
+
+            $stmt = $pdo->prepare(
+                "INSERT INTO users (username, display_name, email, password_hash, role, plan, subscription_status, subscription_ends_at)
+                 VALUES (?, ?, ?, ?, 'manager', ?, ?, ?)"
+            );
+            $stmt->execute([
+                $username,
+                $displayName,
+                $email !== '' ? $email : null,
+                password_hash($password, PASSWORD_DEFAULT),
+                $plan,
+                $status,
+                $endsAt,
+            ]);
+            $fresh = find_user_by_id((int) $pdo->lastInsertId());
+            api_response(['ok' => true, 'message' => 'Client created successfully.', 'client' => present_client($fresh)]);
+        }
+
+        case 'client.toggle_status': {
+            api_require_admin($user);
+            api_require_post();
+            $input = api_input();
+            $id = (int) ($input['id'] ?? 0);
+            $row = $id > 0 ? find_user_by_id($id) : null;
+            if (!$row || (string) $row['role'] !== 'manager') {
+                api_error('Client not found.', 404);
+            }
+            $effective = subscription_effective_status($row);
+            if ($effective === 'suspended' || $effective === 'expired') {
+                $ends = (string) ($row['subscription_ends_at'] ?? '');
+                if ($ends === '' || $ends < date('Y-m-d')) {
+                    $ends = date('Y-m-d', time() + 30 * 86400);
+                }
+                db()->prepare("UPDATE users SET subscription_status = 'active', subscription_ends_at = ? WHERE id = ?")->execute([$ends, $id]);
+                api_response(['ok' => true, 'message' => 'Client activated. Renewal date set to ' . format_date($ends, 'M j, Y') . '.']);
+            }
+            db()->prepare("UPDATE users SET subscription_status = 'suspended' WHERE id = ?")->execute([$id]);
+            api_response(['ok' => true, 'message' => 'Client suspended. They can no longer sign in.']);
+        }
+
+        case 'client.delete': {
+            api_require_admin($user);
+            api_require_post();
+            $input = api_input();
+            $id = (int) ($input['id'] ?? 0);
+            $row = $id > 0 ? find_user_by_id($id) : null;
+            if (!$row || (string) $row['role'] !== 'manager') {
+                api_error('Client not found.', 404);
+            }
+            $logosStmt = db()->prepare('SELECT logo_path FROM companies WHERE user_id = ?');
+            $logosStmt->execute([$id]);
+            $logos = $logosStmt->fetchAll(PDO::FETCH_COLUMN);
+            db()->prepare("DELETE FROM users WHERE id = ? AND role = 'manager'")->execute([$id]);
+            foreach ($logos as $logo) {
+                delete_logo_file((string) $logo);
+            }
+            api_response(['ok' => true, 'message' => 'Client deleted successfully.']);
+        }
+
+        /* --------------------------- Team members ------------------------ */
+        case 'member.get': {
+            api_require_team_owner($user);
+            $id = (int) ($_GET['id'] ?? 0);
+            $row = $id > 0 ? get_member_row($id, (int) $user['id']) : null;
+            if (!$row) {
+                api_error('Team member not found.', 404);
+            }
+            api_response(['ok' => true, 'member' => present_member($row, get_member_company_ids($id), get_member_project_ids($id), get_member_chat_ids($id))]);
+        }
+
+        case 'member.save': {
+            api_require_team_owner($user);
+            api_require_post();
+            $input = api_input();
+            $pdo = db();
+            $errors = [];
+            $id = (int) ($input['id'] ?? 0);
+            $existing = null;
+            if ($id > 0) {
+                $existing = get_member_row($id, (int) $user['id']);
+                if (!$existing) {
+                    api_error('Team member not found.', 404);
+                }
+            }
+
+            $displayName = trim((string) preg_replace('/\s+/u', ' ', (string) ($input['display_name'] ?? '')) ?? '');
+            if ($displayName === '') {
+                $errors['display_name'] = 'Full name is required.';
+            } elseif (mb_strlen($displayName) > 100) {
+                $errors['display_name'] = 'Full name must be 100 characters or fewer.';
+            }
+
+            $username = trim((string) ($input['username'] ?? ''));
+            if ($username === '') {
+                $errors['username'] = 'Username is required.';
+            } elseif (!preg_match('/^[A-Za-z0-9._-]{3,30}$/', $username)) {
+                $errors['username'] = 'Use 3–30 letters, numbers, dots, dashes or underscores.';
+            } else {
+                $dup = $pdo->prepare('SELECT id FROM users WHERE username = ? AND id <> ? LIMIT 1');
+                $dup->execute([$username, $id]);
+                if ($dup->fetchColumn()) {
+                    $errors['username'] = 'That username is already taken.';
+                }
+            }
+
+            $email = trim((string) ($input['email'] ?? ''));
+            if ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 190)) {
+                $errors['email'] = 'Enter a valid email address (max 190 characters).';
+            }
+
+            $password = (string) ($input['password'] ?? '');
+            if (!$existing && $password === '') {
+                $errors['password'] = 'Password is required for a new team member.';
+            } elseif ($password !== '' && (strlen($password) < 8 || strlen($password) > 72 || !preg_match('/[A-Za-z]/', $password) || !preg_match('/\d/', $password))) {
+                $errors['password'] = 'Password needs 8–72 characters with at least one letter and one number.';
+            }
+
+            $validPerms = array_keys(team_permissions());
+            $rawPerms = $input['permissions'] ?? [];
+            if (is_string($rawPerms)) {
+                $rawPerms = explode(',', $rawPerms);
+            }
+            $permissions = [];
+            if (is_array($rawPerms)) {
+                foreach ($rawPerms as $perm) {
+                    $perm = (string) $perm;
+                    if (in_array($perm, $validPerms, true) && !in_array($perm, $permissions, true)) {
+                        $permissions[] = $perm;
+                    }
+                }
+            }
+            sort($permissions);
+
+            $ownedStmt = $pdo->prepare('SELECT id FROM companies WHERE user_id = ?');
+            $ownedStmt->execute([(int) $user['id']]);
+            $ownedIds = array_map('intval', $ownedStmt->fetchAll(PDO::FETCH_COLUMN));
+
+            $rawCompanies = $input['company_ids'] ?? [];
+            if (is_string($rawCompanies)) {
+                $rawCompanies = explode(',', $rawCompanies);
+            }
+            $companyIds = [];
+            if (is_array($rawCompanies)) {
+                foreach ($rawCompanies as $cid) {
+                    $cid = (int) $cid;
+                    if ($cid > 0 && !in_array($cid, $companyIds, true)) {
+                        $companyIds[] = $cid;
+                    }
+                }
+            }
+            if (!$companyIds) {
+                $errors['company_ids'] = 'Tick at least one company this member can access.';
+            } elseif (array_diff($companyIds, $ownedIds)) {
+                $errors['company_ids'] = 'Choose companies from your workspace.';
+            } else {
+                $companyIds = array_values(array_intersect($ownedIds, $companyIds));
+            }
+
+            $pickIds = static function (mixed $raw): array {
+                if (is_string($raw)) {
+                    $raw = explode(',', $raw);
+                }
+                $out = [];
+                if (is_array($raw)) {
+                    foreach ($raw as $value) {
+                        $value = (int) $value;
+                        if ($value > 0 && !in_array($value, $out, true)) {
+                            $out[] = $value;
+                        }
+                    }
+                }
+                return $out;
+            };
+
+            $ownedProjects = $pdo->prepare(
+                'SELECT p.id, p.company_id FROM projects p INNER JOIN companies co ON co.id = p.company_id WHERE co.user_id = ?'
+            );
+            $ownedProjects->execute([(int) $user['id']]);
+            $projectCompany = [];
+            foreach ($ownedProjects->fetchAll() as $pr) {
+                $projectCompany[(int) $pr['id']] = (int) $pr['company_id'];
+            }
+            $ownedChats = $pdo->prepare(
+                'SELECT ch.id, ch.company_id FROM chats ch INNER JOIN companies co ON co.id = ch.company_id WHERE co.user_id = ?'
+            );
+            $ownedChats->execute([(int) $user['id']]);
+            $chatCompany = [];
+            foreach ($ownedChats->fetchAll() as $cr) {
+                $chatCompany[(int) $cr['id']] = (int) $cr['company_id'];
+            }
+
+            $projectIds = array_values(array_filter(
+                $pickIds($input['project_ids'] ?? []),
+                static fn(int $pid): bool => isset($projectCompany[$pid]) && in_array($projectCompany[$pid], $companyIds, true)
+            ));
+            $chatIds = array_values(array_filter(
+                $pickIds($input['chat_ids'] ?? []),
+                static fn(int $cid): bool => isset($chatCompany[$cid]) && in_array($chatCompany[$cid], $companyIds, true)
+            ));
+
+            if ($errors) {
+                api_error('Please fix the highlighted fields and try again.', 422, $errors);
+            }
+
+            $permsJson = json_encode($permissions);
+            $pdo->beginTransaction();
+            try {
+                if ($existing) {
+                    $sql = 'UPDATE users SET display_name = ?, username = ?, email = ?, permissions = ?';
+                    $params = [$displayName, $username, $email !== '' ? $email : null, $permsJson];
+                    if ($password !== '') {
+                        $sql .= ', password_hash = ?';
+                        $params[] = password_hash($password, PASSWORD_DEFAULT);
+                    }
+                    $sql .= ' WHERE id = ?';
+                    $params[] = $id;
+                    $pdo->prepare($sql)->execute($params);
+                    if ($password !== '') {
+                        $del = $pdo->prepare('DELETE FROM remember_tokens WHERE user_id = ?');
+                        $del->execute([$id]);
+                    }
+                    $message = 'Team member updated successfully.';
+                } else {
+                    $stmt = $pdo->prepare(
+                        "INSERT INTO users (username, display_name, email, password_hash, role, owner_id, permissions)
+                         VALUES (?, ?, ?, ?, 'member', ?, ?)"
+                    );
+                    $stmt->execute([
+                        $username,
+                        $displayName,
+                        $email !== '' ? $email : null,
+                        password_hash($password, PASSWORD_DEFAULT),
+                        (int) $user['id'],
+                        $permsJson,
+                    ]);
+                    $id = (int) $pdo->lastInsertId();
+                    $message = 'Team member added successfully.';
+                }
+
+                $pdo->prepare('DELETE FROM team_member_companies WHERE member_id = ?')->execute([$id]);
+                $link = $pdo->prepare('INSERT INTO team_member_companies (member_id, company_id) VALUES (?, ?)');
+                foreach ($companyIds as $cid) {
+                    $link->execute([$id, $cid]);
+                }
+                $pdo->prepare('DELETE FROM team_member_projects WHERE member_id = ?')->execute([$id]);
+                $linkProject = $pdo->prepare('INSERT INTO team_member_projects (member_id, project_id) VALUES (?, ?)');
+                foreach ($projectIds as $pid) {
+                    $linkProject->execute([$id, $pid]);
+                }
+                $pdo->prepare('DELETE FROM team_member_chats WHERE member_id = ?')->execute([$id]);
+                $linkChat = $pdo->prepare('INSERT INTO team_member_chats (member_id, chat_id) VALUES (?, ?)');
+                foreach ($chatIds as $cid) {
+                    $linkChat->execute([$id, $cid]);
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+
+            $fresh = get_member_row($id, (int) $user['id']);
+            api_response([
+                'ok' => true,
+                'message' => $message,
+                'member' => present_member($fresh ?? [], get_member_company_ids($id), get_member_project_ids($id), get_member_chat_ids($id)),
+            ]);
+        }
+
+        case 'member.delete': {
+            api_require_team_owner($user);
+            api_require_post();
+            $input = api_input();
+            $id = (int) ($input['id'] ?? 0);
+            $row = $id > 0 ? get_member_row($id, (int) $user['id']) : null;
+            if (!$row) {
+                api_error('Team member not found.', 404);
+            }
+            db()->prepare("DELETE FROM users WHERE id = ? AND role = 'member' AND owner_id = ?")->execute([$id, (int) $user['id']]);
+            api_response(['ok' => true, 'message' => '“' . $row['display_name'] . '” was removed from your team.']);
         }
 
         /* ----------------------------- Account --------------------------- */

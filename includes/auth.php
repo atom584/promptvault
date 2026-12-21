@@ -33,9 +33,62 @@ function role_label(string $role): string
 {
     return match ($role) {
         'admin' => 'Administrator',
-        'manager' => 'Content Manager',
+        'manager' => 'Client',
+        'member' => 'Team Member',
         default => 'Member',
     };
+}
+
+/** The account whose subscription and workspace a user acts in (self, or the owner for team members). */
+function workspace_owner(array $user): array
+{
+    if (($user['role'] ?? '') !== 'member') {
+        return $user;
+    }
+    $owner = !empty($user['owner_id']) ? find_user_by_id((int) $user['owner_id']) : null;
+    if (!$owner || ($owner['role'] ?? '') !== 'manager') {
+        return [
+            'display_name' => 'Workspace',
+            'role' => 'manager',
+            'plan' => 'starter',
+            'subscription_status' => 'suspended',
+            'subscription_ends_at' => null,
+        ];
+    }
+    return $owner;
+}
+
+/**
+ * What the current user may see and do in the workspace.
+ *
+ * @return array{owner_id:int,company_ids:?array<int,int>,project_ids:?array<int,int>,chat_ids:?array<int,int>,scope:?array<string,array<int,int>>,is_member:bool,can_manage_chats:bool,can_manage_companies:bool}
+ */
+function workspace_context(array $user): array
+{
+    if (($user['role'] ?? '') === 'member') {
+        $perms = member_permission_keys($user);
+        $scope = get_member_workspace_scope((int) $user['id']);
+        return [
+            'owner_id' => (int) ($user['owner_id'] ?? 0),
+            'company_ids' => $scope['companies'],
+            'project_ids' => $scope['projects'],
+            'chat_ids' => $scope['chats'],
+            'scope' => $scope,
+            'is_member' => true,
+            'can_manage_chats' => in_array('chats.manage', $perms, true),
+            'can_manage_companies' => in_array('companies.manage', $perms, true),
+        ];
+    }
+    return [
+        'owner_id' => (int) $user['id'],
+        'company_ids' => null,
+        'project_ids' => null,
+        'chat_ids' => null,
+        'scope' => null,
+        'is_member' => false,
+        'can_manage_chats' => true,
+        'can_manage_companies' => true,
+    ];
 }
 
 function current_user(bool $refresh = false): ?array
@@ -77,12 +130,16 @@ function require_login(): array
         if ($target === 'index.php' && !empty($_SERVER['QUERY_STRING'])) {
             $target .= '?' . $_SERVER['QUERY_STRING'];
         }
-        $loginUrl = 'login.php';
+        $loginUrl = ($_COOKIE['pv_last_portal'] ?? '') === 'admin' ? 'admin-login.php' : 'login.php';
         $safeTarget = safe_return_target($target);
         if ($safeTarget !== 'index.php') {
             $loginUrl .= '?redirect=' . rawurlencode($safeTarget);
         }
         redirect($loginUrl);
+    }
+    if (($user['role'] ?? '') !== 'admin' && subscription_block_reason(workspace_owner($user)) !== null) {
+        logout_user();
+        redirect('login.php?blocked=1');
     }
     return $user;
 }
@@ -121,7 +178,7 @@ function login_lock_seconds(string $username, string $ip): int
 /**
  * @return array{ok:bool,error?:string}
  */
-function attempt_login(string $username, string $password, bool $remember): array
+function attempt_login(string $username, string $password, bool $remember, ?string $portal = null): array
 {
     $username = trim($username);
     $ip = client_ip();
@@ -153,6 +210,25 @@ function attempt_login(string $username, string $password, bool $remember): arra
         return ['ok' => false, 'error' => 'Incorrect username or password. Please try again.'];
     }
 
+    $role = (string) ($user['role'] ?? 'manager');
+    if ($portal === 'admin' && $role !== 'admin') {
+        return ['ok' => false, 'error' => 'This is a client account. Please sign in on the client login page.'];
+    }
+    if ($portal === 'client' && $role === 'admin') {
+        return ['ok' => false, 'error' => 'This is the client login. Administrators should sign in on the admin login page.'];
+    }
+    if ($role === 'member') {
+        $owner = workspace_owner($user);
+        if (subscription_block_reason($owner) !== null) {
+            return ['ok' => false, 'error' => 'Your team workspace is unavailable because the workspace subscription is suspended or expired. Please contact your workspace owner.'];
+        }
+    } elseif ($role !== 'admin') {
+        $blocked = subscription_block_reason($user);
+        if ($blocked !== null) {
+            return ['ok' => false, 'error' => $blocked];
+        }
+    }
+
     if (password_needs_rehash($hash, PASSWORD_DEFAULT)) {
         $update = db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
         $update->execute([password_hash($password, PASSWORD_DEFAULT), (int) $user['id']]);
@@ -162,6 +238,15 @@ function attempt_login(string $username, string $password, bool $remember): arra
     $clear->execute([$ip, $username]);
 
     login_user($user, $remember);
+
+    // Remember which portal was used so an expired session returns to the same login page.
+    setcookie('pv_last_portal', $portal === 'admin' ? 'admin' : 'client', [
+        'expires' => time() + 30 * 86400,
+        'path' => '/',
+        'secure' => is_https_request(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
 
     return ['ok' => true];
 }

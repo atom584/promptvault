@@ -22,12 +22,14 @@ $chats = $chats ?? [];
             </p>
         </div>
         <div class="company-card-tools">
+            <?php if (!empty($canManageCompanies)): ?>
             <button type="button" class="icon-btn icon-btn-sm" data-bs-toggle="modal" data-bs-target="#companyModal" data-mode="edit" data-id="<?= $cid ?>" aria-label="Edit <?= e($company['name']) ?>" title="Edit company">
                 <i data-lucide="pencil"></i>
             </button>
             <button type="button" class="icon-btn icon-btn-sm icon-btn-danger" data-action="delete-company" data-id="<?= $cid ?>" data-name="<?= e($company['name']) ?>" data-chats="<?= $chatCount ?>" aria-label="Delete <?= e($company['name']) ?>" title="Delete company">
                 <i data-lucide="trash-2"></i>
             </button>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -61,7 +63,7 @@ $chats = $chats ?? [];
                         <div class="company-chat">
                             <?= render_platform_tile((string) $chat['platform'], $chat['custom_platform'] ?? null, 'sm') ?>
                             <div class="company-chat-main">
-                                <a class="company-chat-name" href="<?= e($chat['url']) ?>" target="_blank" rel="noopener noreferrer" title="Open in a new tab">
+                                <a class="company-chat-name" href="<?= e($chat['url']) ?>" target="_blank" rel="noopener noreferrer" title="Open in a new tab" data-prompt="<?= e(chat_prompt($chat)) ?>" data-chat-name="<?= e($chat['name']) ?>">
                                     <?= e($chat['name']) ?>
                                 </a>
                                 <span class="company-chat-meta">
@@ -76,7 +78,7 @@ $chats = $chats ?? [];
                             <button type="button" class="icon-btn icon-btn-sm" data-copy-url data-url="<?= e($chat['url']) ?>" aria-label="Copy link for <?= e($chat['name']) ?>" title="Copy link">
                                 <i data-lucide="copy"></i>
                             </button>
-                            <a class="icon-btn icon-btn-sm icon-btn-open" href="<?= e($chat['url']) ?>" target="_blank" rel="noopener noreferrer" aria-label="Open <?= e($chat['name']) ?> in a new tab" title="Open chat">
+                            <a class="icon-btn icon-btn-sm icon-btn-open" href="<?= e($chat['url']) ?>" target="_blank" rel="noopener noreferrer" aria-label="Open <?= e($chat['name']) ?> in a new tab" title="Open chat" data-prompt="<?= e(chat_prompt($chat)) ?>" data-chat-name="<?= e($chat['name']) ?>">
                                 <i data-lucide="arrow-up-right"></i>
                             </a>
                         </div>
@@ -87,14 +89,16 @@ $chats = $chats ?? [];
     <?php else: ?>
         <div class="company-no-chats">
             <span class="company-no-chats-icon"><i data-lucide="message-square-plus"></i></span>
-            <span>No chat links yet. Add the first one for this company.</span>
+            <span><?= !empty($canManageChats) ? 'No chat links yet. Add the first one for this company.' : 'No chat links in this company yet.' ?></span>
         </div>
     <?php endif; ?>
 
     <div class="company-card-foot">
+        <?php if (!empty($canManageChats)): ?>
         <button type="button" class="btn btn-soft-primary btn-sm" data-bs-toggle="modal" data-bs-target="#chatModal" data-mode="create" data-company-id="<?= $cid ?>">
             <i data-lucide="plus"></i> Add chat
         </button>
+        <?php endif; ?>
         <a class="text-link" href="<?= e(dashboard_url('chats', ['company' => $cid])) ?>">
             View all chats <i data-lucide="arrow-right"></i>
         </a>

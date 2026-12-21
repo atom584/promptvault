@@ -26,20 +26,22 @@ $config = [
 
     'demo_accounts' => [
         [
-            'label' => 'Administrator',
-            'role' => 'Full workspace access',
+            'label' => 'Admin',
+            'role' => 'Manages clients & subscriptions',
             'username' => 'admin',
             'password' => 'Admin@123',
             'icon' => 'shield-check',
             'color' => 'blue',
+            'portal' => 'admin',
         ],
         [
-            'label' => 'Content Manager',
-            'role' => 'Organize chats & companies',
+            'label' => 'Client',
+            'role' => 'Uses the prompt workspace',
             'username' => 'manager',
             'password' => 'Manager@123',
             'icon' => 'pen-line',
             'color' => 'red',
+            'portal' => 'client',
         ],
     ],
 

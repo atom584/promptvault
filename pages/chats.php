@@ -4,6 +4,9 @@
  *
  * @var string $page  chats | favorites | recent
  * @var array $stats
+ * @var array $projectOptions
+ * @var int $activeProjectId
+ * @var array|null $activeProject
  */
 
 $mode = in_array($page, ['favorites', 'recent'], true) ? $page : 'chats';
@@ -15,15 +18,32 @@ if (!in_array($platformFilter, platform_keys(), true)) {
     $platformFilter = '';
 }
 
+$projectFilter = (int) ($activeProjectId ?? 0);
+$activeProjectRow = $activeProject ?? null;
+if ($projectFilter > 0 && $activeProjectRow) {
+    $projectCompanyId = (int) $activeProjectRow['company_id'];
+    if ($companyFilter > 0 && $companyFilter !== $projectCompanyId) {
+        $projectFilter = 0;
+        $activeProjectRow = null;
+    } else {
+        $companyFilter = $projectCompanyId;
+    }
+} else {
+    $projectFilter = 0;
+    $activeProjectRow = null;
+}
+$selectedProjectName = $activeProjectRow ? (string) $activeProjectRow['name'] : '';
+
 $sortOptions = [
+    'custom' => 'Custom order',
     'newest' => 'Newest first',
     'oldest' => 'Oldest first',
     'name' => 'Name A–Z',
     'company' => 'Company A–Z',
 ];
-$sort = (string) ($_GET['sort'] ?? 'newest');
+$sort = (string) ($_GET['sort'] ?? 'custom');
 if (!array_key_exists($sort, $sortOptions)) {
-    $sort = 'newest';
+    $sort = 'custom';
 }
 if ($mode === 'recent') {
     $sort = 'newest';
@@ -33,18 +53,21 @@ $filters = ['q' => $q, 'platform' => $platformFilter, 'sort' => $sort];
 if ($companyFilter > 0) {
     $filters['company'] = $companyFilter;
 }
+if ($projectFilter > 0) {
+    $filters['project'] = $projectFilter;
+}
 if ($mode === 'favorites') {
     $filters['favorite'] = true;
 }
 
 $perPage = 8;
 $requestedPage = max(1, (int) ($_GET['p'] ?? 1));
-$totalChats = count_chats($filters);
+$totalChats = count_chats($filters, $ownerId, $workspaceScope);
 
 if ($mode === 'recent') {
     $filters['limit'] = 15;
     $filters['offset'] = 0;
-    $chats = get_chats($filters);
+    $chats = get_chats($filters, $ownerId, $workspaceScope);
     $totalPages = 1;
     $currentPage = 1;
     $showingFrom = $totalChats > 0 ? 1 : 0;
@@ -54,16 +77,18 @@ if ($mode === 'recent') {
     $currentPage = min($requestedPage, $totalPages);
     $filters['limit'] = $perPage;
     $filters['offset'] = ($currentPage - 1) * $perPage;
-    $chats = get_chats($filters);
+    $chats = get_chats($filters, $ownerId, $workspaceScope);
     $showingFrom = $totalChats > 0 ? $filters['offset'] + 1 : 0;
     $showingTo = $filters['offset'] + count($chats);
 }
 
-$activeFilters = $q !== '' || $companyFilter > 0 || $platformFilter !== '' || ($mode !== 'recent' && $sort !== 'newest');
+$activeFilters = $q !== '' || $companyFilter > 0 || $projectFilter > 0 || $platformFilter !== '' || ($mode !== 'recent' && $sort !== 'custom');
 $selectedCompanyName = '';
+$selectedCompanyRow = null;
 foreach ($companyOptions as $co) {
     if ((int) $co['id'] === $companyFilter) {
         $selectedCompanyName = (string) $co['name'];
+        $selectedCompanyRow = $co;
         break;
     }
 }
@@ -75,10 +100,13 @@ if ($q !== '') {
 if ($companyFilter > 0) {
     $baseParams['company'] = $companyFilter;
 }
+if ($projectFilter > 0) {
+    $baseParams['project'] = $projectFilter;
+}
 if ($platformFilter !== '') {
     $baseParams['platform'] = $platformFilter;
 }
-if ($mode !== 'recent' && $sort !== 'newest') {
+if ($mode !== 'recent' && $sort !== 'custom') {
     $baseParams['sort'] = $sort;
 }
 
@@ -124,59 +152,14 @@ $introCopy = match ($mode) {
         <h2><?= e($introCopy['title']) ?></h2>
         <p><?= e($introCopy['text']) ?></p>
     </div>
-    <button type="button" class="btn btn-primary btn-lg-ish" data-bs-toggle="modal" data-bs-target="#chatModal" data-mode="create" data-company-id="<?= $companyFilter > 0 ? $companyFilter : '' ?>">
+    <?php if (!empty($canManageChats)): ?>
+    <button type="button" class="btn btn-primary btn-lg-ish" data-bs-toggle="modal" data-bs-target="#chatModal" data-mode="create" data-company-id="<?= $companyFilter > 0 ? $companyFilter : '' ?>" data-project-id="<?= $projectFilter > 0 ? $projectFilter : '' ?>">
         <i data-lucide="plus"></i> Add AI Chat
     </button>
+    <?php endif; ?>
 </div>
 
-<div class="panel filter-panel">
-    <form method="get" action="index.php" class="filter-bar" id="chatFilters">
-        <input type="hidden" name="page" value="<?= e($page) ?>">
-
-        <div class="search-field filter-search">
-            <i data-lucide="search"></i>
-            <input type="search" name="q" value="<?= e($q) ?>" placeholder="Search chats, companies, descriptions…" aria-label="Search chats">
-            <button type="submit" class="btn btn-primary filter-search-btn">Search</button>
-        </div>
-
-        <div class="filter-select">
-            <i data-lucide="building-2"></i>
-            <select name="company" data-auto-submit aria-label="Filter by company">
-                <option value="">All companies</option>
-                <?php foreach ($companyOptions as $co): ?>
-                    <option value="<?= (int) $co['id'] ?>"<?= (int) $co['id'] === $companyFilter ? ' selected' : '' ?>><?= e($co['name']) ?></option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-
-        <div class="filter-select">
-            <i data-lucide="layers"></i>
-            <select name="platform" data-auto-submit aria-label="Filter by AI platform">
-                <option value="">All platforms</option>
-                <option value="chatgpt"<?= $platformFilter === 'chatgpt' ? ' selected' : '' ?>>ChatGPT</option>
-                <option value="gemini"<?= $platformFilter === 'gemini' ? ' selected' : '' ?>>Gemini</option>
-                <option value="custom"<?= $platformFilter === 'custom' ? ' selected' : '' ?>>Custom</option>
-            </select>
-        </div>
-
-        <?php if ($mode !== 'recent'): ?>
-            <div class="filter-select">
-                <i data-lucide="arrow-down-up"></i>
-                <select name="sort" data-auto-submit aria-label="Sort chats">
-                    <?php foreach ($sortOptions as $key => $label): ?>
-                        <option value="<?= e($key) ?>"<?= $sort === $key ? ' selected' : '' ?>><?= e($label) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($activeFilters): ?>
-            <a class="btn btn-light-soft filter-clear" href="<?= e(dashboard_url($page)) ?>">
-                <i data-lucide="rotate-ccw"></i> Reset
-            </a>
-        <?php endif; ?>
-    </form>
-</div>
+<?php require __DIR__ . '/_chat_filters.php'; ?>
 
 <div class="list-head">
     <div>
@@ -198,19 +181,32 @@ $introCopy = match ($mode) {
                 Showing the <strong><?= $showingTo ?></strong> most recent <?= $showingTo === 1 ? 'chat' : 'chats' ?><?= $activeFilters ? ' matching your filters' : '' ?>.
             <?php else: ?>
                 Showing <strong><?= $showingFrom ?>–<?= $showingTo ?></strong> of <strong><?= $totalChats ?></strong> <?= $totalChats === 1 ? 'chat' : 'chats' ?>
-                <?php if ($companyFilter > 0 && $selectedCompanyName !== ''): ?>
+                <?php if ($projectFilter > 0 && $selectedProjectName !== ''): ?>
+                    in <strong><?= e($selectedProjectName) ?></strong><?php if ($companyFilter > 0 && $selectedCompanyName !== ''): ?> · <?= e($selectedCompanyName) ?><?php endif; ?>
+                <?php elseif ($companyFilter > 0 && $selectedCompanyName !== ''): ?>
                     in <strong><?= e($selectedCompanyName) ?></strong>
                 <?php endif; ?>
             <?php endif; ?>
         </p>
     </div>
 
-    <?php if ($companyFilter > 0 && $selectedCompanyName !== ''): ?>
-        <a class="company-filter-chip" href="<?= e(dashboard_url($page, array_diff_key($baseParams, ['company' => true]))) ?>">
-            <?= render_company_avatar(['icon' => 'building-2', 'color' => 'blue', 'logo_path' => null], 'xs') ?>
-            <span><?= e($selectedCompanyName) ?></span>
-            <i data-lucide="x"></i>
-        </a>
+    <?php if (($companyFilter > 0 && $selectedCompanyName !== '') || ($projectFilter > 0 && $selectedProjectName !== '')): ?>
+        <div class="filter-chips">
+            <?php if ($companyFilter > 0 && $selectedCompanyName !== ''): ?>
+                <a class="company-filter-chip" href="<?= e(dashboard_url($page, array_diff_key($baseParams, ['company' => true, 'project' => true]))) ?>">
+                    <?= render_company_avatar($selectedCompanyRow ?? ['icon' => 'building-2', 'color' => 'blue', 'logo_path' => null], 'xs') ?>
+                    <span><?= e($selectedCompanyName) ?></span>
+                    <i data-lucide="x"></i>
+                </a>
+            <?php endif; ?>
+            <?php if ($projectFilter > 0 && $selectedProjectName !== ''): ?>
+                <a class="company-filter-chip project-filter-chip" href="<?= e(dashboard_url($page, array_diff_key($baseParams, ['project' => true]))) ?>">
+                    <i data-lucide="folder"></i>
+                    <span><?= e($selectedProjectName) ?></span>
+                    <i data-lucide="x"></i>
+                </a>
+            <?php endif; ?>
+        </div>
     <?php endif; ?>
 </div>
 
@@ -227,9 +223,11 @@ $introCopy = match ($mode) {
                 <h3><?= e($introCopy['empty_title']) ?></h3>
                 <p><?= e($introCopy['empty_text']) ?></p>
                 <div class="empty-actions">
-                    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#chatModal" data-mode="create">
-                        <i data-lucide="plus"></i> Add AI Chat
-                    </button>
+                    <?php if (!empty($canManageChats)): ?>
+                        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#chatModal" data-mode="create">
+                            <i data-lucide="plus"></i> Add AI Chat
+                        </button>
+                    <?php endif; ?>
                     <?php if ($mode === 'favorites'): ?>
                         <a class="btn btn-light-soft" href="<?= e(dashboard_url('chats')) ?>">Browse all chats</a>
                     <?php endif; ?>
@@ -238,102 +236,14 @@ $introCopy = match ($mode) {
         </div>
     </div>
 <?php else: ?>
+    <?php $chatDragEnabled = $mode !== 'recent' && $sort === 'custom' && !empty($canManageChats); ?>
     <div class="chat-list">
-        <?php foreach ($chats as $chat):
-            $pm = platform_meta((string) $chat['platform'], $chat['custom_platform'] ?? null);
-            $companyMini = [
-                'icon' => $chat['company_icon'],
-                'color' => $chat['company_color'],
-                'logo_path' => $chat['company_logo_path'],
-            ];
-            $isFav = (int) $chat['is_favorite'] === 1;
-            $desc = trim((string) ($chat['description'] ?? ''));
-        ?>
-            <article class="chat-row" data-chat-id="<?= (int) $chat['id'] ?>">
-                <div class="chat-platform">
-                    <?= render_platform_tile((string) $chat['platform'], $chat['custom_platform'] ?? null) ?>
-                </div>
-
-                <div class="chat-main">
-                    <div class="chat-name-row">
-                        <a class="chat-name" href="<?= e($chat['url']) ?>" target="_blank" rel="noopener noreferrer" title="Open in a new tab">
-                            <span><?= e($chat['name']) ?></span>
-                            <i data-lucide="arrow-up-right"></i>
-                        </a>
-                        <?php if ($isFav): ?>
-                            <span class="fav-tag"><i data-lucide="star"></i> Favorite</span>
-                        <?php endif; ?>
-                    </div>
-
-                    <p class="chat-desc<?= $desc === '' ? ' is-empty' : '' ?>">
-                        <?= $desc !== '' ? e($desc) : 'No description added.' ?>
-                    </p>
-
-                    <div class="chat-meta">
-                        <a class="company-chip" href="<?= e(dashboard_url('chats', ['company' => (int) $chat['company_id']])) ?>" title="View chats for <?= e($chat['company_name']) ?>">
-                            <?= render_company_avatar($companyMini, 'xs') ?>
-                            <span><?= e($chat['company_name']) ?></span>
-                        </a>
-                        <span class="meta-dot"></span>
-                        <span class="meta-item">
-                            <i data-lucide="<?= e($pm['icon']) ?>"></i> <?= e($pm['label']) ?>
-                        </span>
-                        <span class="meta-dot"></span>
-                        <span class="meta-item" title="<?= e(format_date($chat['created_at'], 'M j, Y · g:i A')) ?>">
-                            <i data-lucide="calendar"></i> Added <?= e(format_date($chat['created_at'], 'M j, Y')) ?>
-                        </span>
-                    </div>
-                </div>
-
-                <div class="chat-actions">
-                    <button type="button" class="icon-btn fav-btn<?= $isFav ? ' is-active' : '' ?>" data-action="toggle-favorite" data-id="<?= (int) $chat['id'] ?>" aria-label="<?= $isFav ? 'Remove from favorites' : 'Add to favorites' ?>" aria-pressed="<?= $isFav ? 'true' : 'false' ?>" title="<?= $isFav ? 'Remove from favorites' : 'Add to favorites' ?>">
-                        <i data-lucide="star"></i>
-                    </button>
-                    <button type="button" class="icon-btn" data-copy-url data-url="<?= e($chat['url']) ?>" aria-label="Copy URL for <?= e($chat['name']) ?>" title="Copy URL">
-                        <i data-lucide="copy"></i>
-                    </button>
-                    <button type="button" class="icon-btn" data-bs-toggle="modal" data-bs-target="#chatModal" data-mode="edit" data-id="<?= (int) $chat['id'] ?>" aria-label="Edit <?= e($chat['name']) ?>" title="Edit chat">
-                        <i data-lucide="pencil"></i>
-                    </button>
-                    <button type="button" class="icon-btn icon-btn-danger" data-action="delete-chat" data-id="<?= (int) $chat['id'] ?>" data-name="<?= e($chat['name']) ?>" aria-label="Delete <?= e($chat['name']) ?>" title="Delete chat">
-                        <i data-lucide="trash-2"></i>
-                    </button>
-                    <a class="btn btn-open-chat" href="<?= e($chat['url']) ?>" target="_blank" rel="noopener noreferrer" title="Open in a new tab">
-                        <span>Open</span>
-                        <i data-lucide="arrow-up-right"></i>
-                    </a>
-                </div>
-            </article>
+        <?php foreach ($chats as $chat): ?>
+            <?php require __DIR__ . '/_chat_row.php'; ?>
         <?php endforeach; ?>
     </div>
 
     <?php if ($mode !== 'recent' && $totalPages > 1): ?>
-        <nav class="pagination-bar" aria-label="Chat pages">
-            <?php if ($currentPage > 1): ?>
-                <a class="page-btn page-btn-nav" href="<?= e($pageUrl($currentPage - 1)) ?>" aria-label="Previous page"><i data-lucide="chevron-left"></i> Previous</a>
-            <?php else: ?>
-                <span class="page-btn page-btn-nav is-disabled" aria-disabled="true"><i data-lucide="chevron-left"></i> Previous</span>
-            <?php endif; ?>
-
-            <div class="page-numbers">
-                <?php
-                $start = max(1, min($currentPage - 2, $totalPages - 4));
-                $end = min($totalPages, $start + 4);
-                for ($i = $start; $i <= $end; $i++):
-                ?>
-                    <?php if ($i === $currentPage): ?>
-                        <span class="page-btn is-current" aria-current="page"><?= $i ?></span>
-                    <?php else: ?>
-                        <a class="page-btn" href="<?= e($pageUrl($i)) ?>" aria-label="Page <?= $i ?>"><?= $i ?></a>
-                    <?php endif; ?>
-                <?php endfor; ?>
-            </div>
-
-            <?php if ($currentPage < $totalPages): ?>
-                <a class="page-btn page-btn-nav" href="<?= e($pageUrl($currentPage + 1)) ?>">Next <i data-lucide="chevron-right"></i></a>
-            <?php else: ?>
-                <span class="page-btn page-btn-nav is-disabled" aria-disabled="true">Next <i data-lucide="chevron-right"></i></span>
-            <?php endif; ?>
-        </nav>
+        <?php require __DIR__ . '/_chat_pagination.php'; ?>
     <?php endif; ?>
 <?php endif; ?>

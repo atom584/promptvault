@@ -328,6 +328,181 @@ function dashboard_url(string $page, array $params = []): string
     return 'index.php?' . http_build_query($query);
 }
 
+/* --------------------------------------------------------------------------
+ * Subscription plans
+ * ------------------------------------------------------------------------ */
+
+/** @return array<string,array<string,mixed>> */
+function subscription_plans(): array
+{
+    return [
+        'starter' => [
+            'label' => 'Starter',
+            'price' => 9,
+            'tagline' => 'For solo founders getting organized.',
+            'features' => [
+                '1 workspace owner',
+                'Up to 3 companies',
+                'Up to 50 chat links',
+                'Favorites & instant search',
+                'Auto prompt on open',
+            ],
+        ],
+        'professional' => [
+            'label' => 'Professional',
+            'price' => 19,
+            'tagline' => 'For growing teams and agencies.',
+            'popular' => true,
+            'features' => [
+                'Everything in Starter',
+                'Unlimited companies & projects',
+                'Unlimited chat links',
+                'Custom AI platform links',
+                'Priority email support',
+            ],
+        ],
+        'business' => [
+            'label' => 'Business',
+            'price' => 39,
+            'tagline' => 'For companies running many brands.',
+            'features' => [
+                'Everything in Professional',
+                'Multiple client workspaces',
+                'Dedicated onboarding call',
+                'Subscription manager dashboard',
+                'Priority support, 24h reply',
+            ],
+        ],
+    ];
+}
+
+/** @return array<string,string> */
+function subscription_statuses(): array
+{
+    return [
+        'active' => 'Active',
+        'trial' => 'Trial',
+        'suspended' => 'Suspended',
+        'expired' => 'Expired',
+    ];
+}
+
+/** Effective subscription status: a past renewal date makes an active plan expired. */
+function subscription_effective_status(array $user): string
+{
+    $status = (string) ($user['subscription_status'] ?? 'active');
+    if (!array_key_exists($status, subscription_statuses())) {
+        $status = 'active';
+    }
+    if ($status === 'active' || $status === 'trial') {
+        $ends = (string) ($user['subscription_ends_at'] ?? '');
+        if ($ends !== '' && $ends < date('Y-m-d')) {
+            return 'expired';
+        }
+    }
+    return $status;
+}
+
+/** Null when a client may use the app, otherwise the reason login is blocked. */
+function subscription_block_reason(array $user): ?string
+{
+    $status = subscription_effective_status($user);
+    if ($status === 'active' || $status === 'trial') {
+        return null;
+    }
+    $plan = subscription_plans()[(string) ($user['plan'] ?? 'starter')]['label'] ?? 'subscription';
+    if ($status === 'suspended') {
+        return 'Your ' . $plan . ' subscription is suspended. Please contact the administrator to restore access.';
+    }
+    return 'Your ' . $plan . ' subscription has expired. Please contact the administrator to renew it.';
+}
+
+function present_client(array $row): array
+{
+    $planKey = (string) ($row['plan'] ?? 'starter');
+    $plans = subscription_plans();
+    $status = subscription_effective_status($row);
+    $ends = (string) ($row['subscription_ends_at'] ?? '');
+
+    return [
+        'id' => (int) $row['id'],
+        'display_name' => (string) $row['display_name'],
+        'username' => (string) $row['username'],
+        'email' => (string) ($row['email'] ?? ''),
+        'plan' => $planKey,
+        'plan_label' => (string) ($plans[$planKey]['label'] ?? ucfirst($planKey)),
+        'status' => $status,
+        'status_label' => subscription_statuses()[$status] ?? ucfirst($status),
+        'ends_at' => $ends,
+        'ends_label' => $ends !== '' ? format_date($ends, 'M j, Y') : '',
+        'initials' => initials((string) $row['display_name']),
+        'created_at' => format_date($row['created_at'] ?? null),
+        'company_count' => (int) ($row['company_count'] ?? 0),
+        'chat_count' => (int) ($row['chat_count'] ?? 0),
+        'blocked' => subscription_block_reason($row) !== null,
+    ];
+}
+
+/** @return array<string,array{label:string,description:string}> */
+function team_permissions(): array
+{
+    return [
+        'chats.manage' => [
+            'label' => 'Manage chats',
+            'description' => 'Add, edit, delete and favorite chat links.',
+        ],
+        'companies.manage' => [
+            'label' => 'Manage companies & projects',
+            'description' => 'Add, edit, delete and reorder companies and projects.',
+        ],
+    ];
+}
+
+/** @return array<int,string> */
+function member_permission_keys(array $member): array
+{
+    $decoded = json_decode((string) ($member['permissions'] ?? ''), true);
+    if (!is_array($decoded)) {
+        return [];
+    }
+    return array_values(array_intersect(array_keys(team_permissions()), $decoded));
+}
+
+/** Present a team member row for the team page / JSON API. */
+function present_member(array $row, array $companyIds = [], array $projectIds = [], array $chatIds = []): array
+{
+    $perms = member_permission_keys($row);
+    $ids = array_map('intval', $companyIds);
+
+    return [
+        'id' => (int) $row['id'],
+        'display_name' => (string) $row['display_name'],
+        'username' => (string) $row['username'],
+        'email' => (string) ($row['email'] ?? ''),
+        'initials' => initials((string) $row['display_name']),
+        'created_at' => format_date($row['created_at'] ?? null),
+        'permissions' => $perms,
+        'company_ids' => $ids,
+        'project_ids' => array_map('intval', $projectIds),
+        'chat_ids' => array_map('intval', $chatIds),
+        'company_count' => isset($row['company_count']) ? (int) $row['company_count'] : count($ids),
+    ];
+}
+
+/** Short starter prompt auto-generated from a chat's name and description. */
+function chat_prompt(array $chat): string
+{
+    $name = trim((string) ($chat['name'] ?? ''));
+    $desc = trim((string) preg_replace('/\s+/', ' ', (string) ($chat['description'] ?? '')));
+    $prompt = 'Act as my ' . ($name !== '' ? $name : 'AI') . ' assistant.';
+    if ($desc !== '') {
+        $prompt .= ' Context: ' . rtrim($desc, " .\t\n\r\0\x0B") . '.';
+    }
+    $prompt .= ' Give concise, practical answers with clear next steps — and ask me for any details you still need.';
+
+    return $prompt;
+}
+
 /** Present a joined chat row for the JSON API. */
 function present_chat(array $row): array
 {
@@ -337,6 +512,7 @@ function present_chat(array $row): array
         'id' => (int) $row['id'],
         'name' => (string) $row['name'],
         'description' => (string) ($row['description'] ?? ''),
+        'prompt' => chat_prompt($row),
         'url' => (string) $row['url'],
         'platform' => (string) $row['platform'],
         'platform_label' => $meta['label'],
@@ -344,6 +520,8 @@ function present_chat(array $row): array
         'platform_tone' => $meta['tone'],
         'custom_platform' => $row['custom_platform'] !== null ? (string) $row['custom_platform'] : '',
         'is_favorite' => (bool) $row['is_favorite'],
+        'project_id' => (int) ($row['project_id'] ?? 0),
+        'project_name' => (string) ($row['project_name'] ?? ''),
         'company_id' => (int) $row['company_id'],
         'company_name' => (string) ($row['company_name'] ?? ''),
         'company_icon' => (string) ($row['company_icon'] ?? 'building-2'),
@@ -352,6 +530,18 @@ function present_chat(array $row): array
         'created_at' => format_date($row['created_at'] ?? null),
         'created_iso' => !empty($row['created_at']) ? date('c', strtotime((string) $row['created_at'])) : '',
         'created_ago' => time_ago($row['created_at'] ?? null),
+    ];
+}
+
+/** Present a project row for the JSON API. */
+function present_project(array $row): array
+{
+    return [
+        'id' => (int) $row['id'],
+        'name' => (string) $row['name'],
+        'company_id' => (int) $row['company_id'],
+        'company_name' => (string) ($row['company_name'] ?? ''),
+        'chat_count' => (int) ($row['chat_count'] ?? 0),
     ];
 }
 
